@@ -86,6 +86,14 @@ function TrackRow({ kind }: { kind: TrackKind }) {
         </select>
         {edited && <span className="edited-dot" title="This sound has been edited">✎</span>}
       </div>
+      {selected && kind !== "drums" && (
+        <div className="track-controls sends" onClick={(e) => e.stopPropagation()}>
+          <label title="Sidechain pump: the track ducks every time the kick hits, then swells back. The classic house/EDM 'breathing' sound.">
+            Pump{(track.pump ?? 0) > 0 ? ` ${Math.round((track.pump ?? 0) * 100)}%` : ""}
+            <input type="range" min={0} max={0.95} step={0.01} value={track.pump ?? 0} onChange={(e) => patchTrack(kind, { pump: Number(e.target.value) })} />
+          </label>
+        </div>
+      )}
       {selected && pro && <div className="track-controls sends" onClick={(e) => e.stopPropagation()}>
         <label title="Reverb: makes it sound like it's in a room or hall">Reverb<input type="range" min={0} max={1} step={0.01} value={track.reverb} onChange={(e) => patchTrack(kind, { reverb: Number(e.target.value) })} /></label>
         <label title="Echo: repeats notes in time with the beat">Echo<input type="range" min={0} max={1} step={0.01} value={track.delay} onChange={(e) => patchTrack(kind, { delay: Number(e.target.value) })} /></label>

@@ -82,6 +82,7 @@ export interface TrackBase {
   solo: boolean;
   locked: boolean; // "Inspire me" leaves locked tracks alone
   reverb: number; // 0..1 send
+  pump?: number; // 0..1 sidechain: how much the kick ducks this track
   delay: number; // 0..1 send
   seed: number; // last generation seed, so chord edits can re-fit with the same idea
 }

@@ -24,6 +24,7 @@ export interface GenrePreset {
   harmonicRhythm: HarmonicRhythm;
   sounds: { drums: string; bass: string; melody: string[]; chords: string[] };
   bassOctave: number;
+  pump?: number; // sidechain amount for bass/chords (EDM styles)
 }
 
 export const GENRES: Record<string, GenrePreset> = {
@@ -52,37 +53,37 @@ export const GENRES: Record<string, GenrePreset> = {
     sounds: { drums: "hiphop", bass: "sub", melody: ["piano", "keys"], chords: ["piano", "keys"] }, bassOctave: 40,
   },
   house: {
-    name: "House", emoji: "🪩", bpm: [120, 126], swing: 54, scales: ["minor", "dorian", "major"],
+    name: "House", emoji: "🪩", pump: 0.55, bpm: [120, 126], swing: 54, scales: ["minor", "dorian", "major"],
     moods: ["nostalgic", "sad", "jazzy", "hypnotic"], ext: ["7th", "9th"], drums: "house", bass: ["house", "pulse"],
     melody: ["pluck", "arp"], chordRhythm: ["offbeat", "stabs"], harmonicRhythm: "bar",
     sounds: { drums: "electronic", bass: "pluckBass", melody: ["pluck", "bell"], chords: ["stab", "keys"] }, bassOctave: 40,
   },
   techno: {
-    name: "Techno", emoji: "⚙️", bpm: [126, 134], swing: 50, scales: ["minor", "phrygian"],
+    name: "Techno", emoji: "⚙️", pump: 0.45, bpm: [126, 134], swing: 50, scales: ["minor", "phrygian"],
     moods: ["hypnotic", "trap"], ext: ["triad"], drums: "techno", bass: ["acid", "pulse"],
     melody: ["arp", "pluck"], chordRhythm: ["sustain", "offbeat"], harmonicRhythm: "twoBars",
     sounds: { drums: "analog", bass: "acid", melody: ["pluck", "square"], chords: ["pad", "stab"] }, bassOctave: 38,
   },
   dnb: {
-    name: "Drum & Bass", emoji: "⚡", bpm: [170, 176], swing: 50, scales: ["minor", "dorian"],
+    name: "Drum & Bass", emoji: "⚡", pump: 0.3, bpm: [170, 176], swing: 50, scales: ["minor", "dorian"],
     moods: ["epic", "sad", "hypnotic"], ext: ["7th", "triad"], drums: "dnb", bass: ["root", "followKick"],
     melody: ["lead", "arp"], chordRhythm: ["sustain"], harmonicRhythm: "bar",
     sounds: { drums: "electronic", bass: "reese", melody: ["saw", "pluck"], chords: ["pad", "strings"] }, bassOctave: 38,
   },
   afro: {
-    name: "Afrobeats", emoji: "🌴", bpm: [100, 112], swing: 55, scales: ["major", "dorian", "mixolydian"],
+    name: "Afrobeats", emoji: "🌴", pump: 0.15, bpm: [100, 112], swing: 55, scales: ["major", "dorian", "mixolydian"],
     moods: ["pop", "nostalgic", "royal"], ext: ["7th", "triad"], drums: "afro", bass: ["funk", "followKick"],
     melody: ["pluck", "hook"], chordRhythm: ["rnb", "stabs"], harmonicRhythm: "bar",
     sounds: { drums: "percussion", bass: "sub", melody: ["marimba", "pluck"], chords: ["keys", "stab"] }, bassOctave: 40,
   },
   reggaeton: {
-    name: "Reggaeton", emoji: "💃", bpm: [90, 98], swing: 50, scales: ["minor", "harmonicMinor"],
+    name: "Reggaeton", emoji: "💃", pump: 0.2, bpm: [90, 98], swing: 50, scales: ["minor", "harmonicMinor"],
     moods: ["sad", "nostalgic", "andalusian"], ext: ["triad"], drums: "reggaeton", bass: ["reggaeton"],
     melody: ["pluck", "hook"], chordRhythm: ["stabs", "sustain"], harmonicRhythm: "bar",
     sounds: { drums: "electronic", bass: "808", melody: ["pluck", "bell"], chords: ["stab", "pad"] }, bassOctave: 38,
   },
   synthwave: {
-    name: "Synthwave", emoji: "🌆", bpm: [95, 115], swing: 50, scales: ["minor"],
+    name: "Synthwave", emoji: "🌆", pump: 0.4, bpm: [95, 115], swing: 50, scales: ["minor"],
     moods: ["epic", "sad", "nostalgic"], ext: ["triad", "7th"], drums: "synthwave", bass: ["pulse"],
     melody: ["lead", "arp"], chordRhythm: ["sustain"], harmonicRhythm: "bar",
     sounds: { drums: "analog", bass: "pluckBass", melody: ["saw", "square"], chords: ["pad"] }, bassOctave: 38,
@@ -94,7 +95,7 @@ export const GENRES: Record<string, GenrePreset> = {
     sounds: { drums: "hiphop", bass: "sub", melody: ["keys", "bell"], chords: ["keys", "pad"] }, bassOctave: 38,
   },
   pop: {
-    name: "Pop", emoji: "⭐", bpm: [100, 124], swing: 50, scales: ["major"],
+    name: "Pop", emoji: "⭐", pump: 0.25, bpm: [100, 124], swing: 50, scales: ["major"],
     moods: ["pop", "nostalgic", "rock", "royal"], ext: ["triad"], drums: "pop", bass: ["pulse", "root"],
     melody: ["hook", "lead"], chordRhythm: ["pulse", "sustain"], harmonicRhythm: "bar",
     sounds: { drums: "electronic", bass: "pluckBass", melody: ["piano", "pluck"], chords: ["piano", "pad"] }, bassOctave: 40,
@@ -166,15 +167,16 @@ export function inspire(p: Project, genreId: string, rng: Rng): Project {
   }
   if (!p.tracks.drums.locked) next.swing = g.swing;
   const t = next.tracks;
+  const pump = g.pump ?? 0;
   next.tracks = {
-    drums: t.drums.locked ? t.drums : { ...t.drums, preset: g.sounds.drums, settings: { ...t.drums.settings, genre: g.drums } },
-    bass: t.bass.locked ? t.bass : { ...t.bass, preset: g.sounds.bass, settings: { ...t.bass.settings, style: rng.pick(g.bass), octave: g.bassOctave } },
+    drums: t.drums.locked ? t.drums : { ...t.drums, preset: g.sounds.drums, drumPatch: undefined, settings: { ...t.drums.settings, genre: g.drums } },
+    bass: t.bass.locked ? t.bass : { ...t.bass, preset: g.sounds.bass, patch: undefined, pump: pump * 0.8, settings: { ...t.bass.settings, style: rng.pick(g.bass), octave: g.bassOctave } },
     melody: t.melody.locked ? t.melody : {
-      ...t.melody, preset: melodyPreset,
+      ...t.melody, preset: melodyPreset, patch: undefined, pump: pump * 0.4,
       settings: { ...t.melody.settings, style: rng.pick(g.melody), octave: MELODY_OCTAVE[melodyPreset] ?? 74, density: rng.range(0.35, 0.7) },
     },
     chords: t.chords.locked ? t.chords : {
-      ...t.chords, preset: rng.pick(g.sounds.chords),
+      ...t.chords, preset: rng.pick(g.sounds.chords), patch: undefined, pump,
       settings: { ...t.chords.settings, mood: rng.pick(g.moods), ext: rng.pick(g.ext), rhythm: rng.pick(g.chordRhythm), harmonicRhythm: g.harmonicRhythm },
     },
   };

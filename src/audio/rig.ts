@@ -80,7 +80,8 @@ function drumPlan(hits: DrumHit[]): Map<number, DrumHit[]> {
 
 // ─── Rig ────────────────────────────────────────────────────────────────────
 
-interface Strip { input: Tone.Gain; fader: Tone.Gain; reverbSend: Tone.Gain; delaySend: Tone.Gain }
+/** input → duck (sidechain) → fader → master + sends */
+interface Strip { input: Tone.Gain; duck: Tone.Gain; fader: Tone.Gain; reverbSend: Tone.Gain; delaySend: Tone.Gain }
 
 export class Rig {
   readonly context: Tone.BaseContext;
@@ -105,16 +106,17 @@ export class Rig {
     this.delay.chain(new Tone.Filter(3000, "lowpass"), this.master);
     this.strips = Object.fromEntries(TRACK_KINDS.map((k) => {
       const input = new Tone.Gain(1);
+      const duck = new Tone.Gain(1);
       const fader = new Tone.Gain(0.7);
       const reverbSend = new Tone.Gain(0);
       const delaySend = new Tone.Gain(0);
-      input.connect(fader);
+      input.chain(duck, fader);
       fader.connect(this.master);
       fader.connect(reverbSend);
       fader.connect(delaySend);
       reverbSend.connect(this.reverb);
       delaySend.connect(this.delay);
-      return [k, { input, fader, reverbSend, delaySend }];
+      return [k, { input, duck, fader, reverbSend, delaySend }];
     })) as Record<TrackKind, Strip>;
   }
 
@@ -214,6 +216,7 @@ export class Rig {
 
     const drums = this.voices.drums;
     const dPlan = drumPlan(p.tracks.drums.hits).get(step);
+    const kickTimes: number[] = [];
     if (drums && dPlan) {
       const t = t0 + jitter();
       for (const h of dPlan) {
@@ -224,6 +227,22 @@ export class Rig {
           if (ht <= last) ht = last + 0.002; // monophonic drum synths need increasing times
           this.lastDrumTime.set(h.lane, ht);
           drums.hit(h.lane, ht, humanVel(h.vel * (r === 0 ? 1 : 0.82)));
+          if (h.lane === 0) kickTimes.push(ht);
+        }
+      }
+    }
+
+    // Sidechain pump: every kick briefly ducks tracks that ask for it, then they swell back.
+    if (kickTimes.length) {
+      const release = Math.min(0.35, (60 / p.bpm) * 0.45);
+      for (const kind of ["bass", "melody", "chords"] as const) {
+        const amount = Math.min(0.95, p.tracks[kind].pump ?? 0);
+        if (amount <= 0) continue;
+        const g = this.strips[kind].duck.gain;
+        for (const t of kickTimes) {
+          g.cancelAndHoldAtTime(t);
+          g.linearRampToValueAtTime(1 - amount, t + 0.006);
+          g.exponentialRampToValueAtTime(1, t + release);
         }
       }
     }
@@ -267,7 +286,7 @@ export class Rig {
 
   dispose() {
     Object.values(this.voices).forEach((v) => v?.dispose());
-    Object.values(this.strips).forEach((s) => [s.input, s.fader, s.reverbSend, s.delaySend].forEach((n) => n.dispose()));
+    Object.values(this.strips).forEach((s) => [s.input, s.duck, s.fader, s.reverbSend, s.delaySend].forEach((n) => n.dispose()));
     [this.reverb, this.delay, this.master, ...this.fx].forEach((n) => n.dispose());
   }
 }

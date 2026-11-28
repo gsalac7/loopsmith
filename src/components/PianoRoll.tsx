@@ -8,6 +8,8 @@ import { engine } from "../audio/engine";
 import { useElementSize } from "./useElementSize";
 import { BeatLines, Playhead, StepRuler } from "./DrumGrid";
 import { ChordStrip } from "./ChordStrip";
+import { VelocityLane } from "./VelocityLane";
+import { velocityItems } from "../lib/velocity";
 
 const LABEL_W = 52;
 const BASE_RANGE: Record<NoteTrackKind, [number, number]> = { bass: [24, 60], melody: [52, 96], chords: [40, 84] };
@@ -61,7 +63,7 @@ export function PianoRoll({ kind }: { kind: NoteTrackKind }) {
   }, [kind, notes, fold, key, scale, chords]);
 
   // Rows stretch to fill the panel (ruler 22 + chord strip 34 + hint/scrollbar ~34), within limits.
-  const rowH = Math.max(fold ? 16 : 12, Math.min(fold ? 30 : 20, Math.floor((height - 22 - 34 - 34) / rows.length)));
+  const rowH = Math.max(fold ? 16 : 12, Math.min(fold ? 30 : 20, Math.floor((height - 22 - 34 - 34 - 64) / rows.length)));
 
   const rowOf = useMemo(() => {
     const index = new Map(rows.map((p, i) => [p, i]));
@@ -239,6 +241,14 @@ export function PianoRoll({ kind }: { kind: NoteTrackKind }) {
             </div>
             <Playhead cellW={cellW} offset={LABEL_W} />
           </div>
+          <VelocityLane
+            items={velocityItems(notes, (n) => n.start)}
+            total={total}
+            cellW={cellW}
+            labelW={LABEL_W}
+            label=""
+            onSet={(changes) => useStore.getState().update((p) => setNotes(p, kind, p.tracks[kind].notes.map((n) => (changes.has(n.start) ? { ...n, vel: changes.get(n.start)! } : n))))}
+          />
         </div>
       </div>
       <p className="hint">

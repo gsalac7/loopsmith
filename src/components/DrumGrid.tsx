@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { DrumHit, Project } from "../lib/types";
 import { beatOf, isBeat, meterGrid } from "../lib/meter";
 import { DRUM_LANES } from "../lib/generators/drums";
@@ -6,6 +6,8 @@ import { usePlayhead, useStore } from "../store/useStore";
 import { setHits } from "../store/actions";
 import { engine } from "../audio/engine";
 import { useElementSize } from "./useElementSize";
+import { VelocityLane } from "./VelocityLane";
+import { velocityItems } from "../lib/velocity";
 
 const LABEL_W = 92;
 
@@ -22,7 +24,9 @@ export function DrumGrid() {
   const [wrapRef, { width, height }] = useElementSize<HTMLDivElement>();
   const cellW = Math.max(16, Math.min(44, Math.floor((width - LABEL_W - 8) / total)));
   // Rows grow to fill the panel (minus ruler, hint and a horizontal scrollbar's worth).
-  const rowH = Math.max(26, Math.min(48, Math.floor((height - 22 - 30 - 12) / DRUM_LANES.length)));
+  const rowH = Math.max(24, Math.min(44, Math.floor((height - 22 - 30 - 12 - 64) / DRUM_LANES.length)));
+  // Which drum the velocity lane shows: the last one you clicked or painted (hats by default).
+  const [velLane, setVelLane] = useState(3);
   const drag = useRef<{ mode: "add" | "remove"; vel: number; before: Project; touched: Set<string> } | null>(null);
 
   const byCell = useMemo(() => {
@@ -51,6 +55,7 @@ export function DrumGrid() {
       return setHits(p, d.mode === "add" ? [...rest, { lane, step, vel: d.vel }] : rest);
     });
     if (d.mode === "add") engine.audition("drums", lane, d.vel);
+    setVelLane(lane);
   };
 
   const onDown = (e: React.PointerEvent, lane: number, step: number) => {
@@ -78,7 +83,7 @@ export function DrumGrid() {
           <StepRuler bars={bars} meter={meter} cellW={cellW} labelW={LABEL_W} />
           {DRUM_LANES.map((lane, li) => (
             <div className="drum-row" key={lane.id} style={{ height: rowH }}>
-              <button className="lane-label" style={{ width: LABEL_W }} onClick={() => engine.audition("drums", li, 110)} title="Click to hear">
+              <button className="lane-label" style={{ width: LABEL_W }} onClick={() => { engine.audition("drums", li, 110); setVelLane(li); }} title="Click to hear (and edit its velocity below)">
                 {lane.name}
               </button>
               {Array.from({ length: total }, (_, step) => {
@@ -107,6 +112,14 @@ export function DrumGrid() {
             </div>
           ))}
           <Playhead cellW={cellW} offset={LABEL_W} />
+          <VelocityLane
+            items={velocityItems(hits.filter((h) => h.lane === velLane), (h) => h.step)}
+            total={total}
+            cellW={cellW}
+            labelW={LABEL_W}
+            label={DRUM_LANES[velLane].name}
+            onSet={(changes) => useStore.getState().update((p) => setHits(p, p.tracks.drums.hits.map((h) => (h.lane === velLane && changes.has(h.step) ? { ...h, vel: changes.get(h.step)! } : h))))}
+          />
         </div>
       </div>
       <p className="hint">Click/drag to paint · <kbd>Shift</kbd> accent · <kbd>Alt</kbd> ghost · right-click a hit for rolls</p>

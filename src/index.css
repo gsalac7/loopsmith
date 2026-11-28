@@ -492,3 +492,10 @@ input[type="range"] { accent-color: var(--c, var(--accent)); height: 18px; curso
 .drum-strip .knob { min-width: 0; }
 .lane-hit { grid-column: 1 / -1; border: 0; background: color-mix(in srgb, var(--drums) 14%, transparent); color: var(--text); border-radius: 5px; padding: 4px; font-size: 11px; font-weight: 600; margin-bottom: 4px; }
 .lane-hit:hover { background: color-mix(in srgb, var(--drums) 30%, transparent); }
+
+/* Velocity lane */
+.vel-lane { position: sticky; bottom: 0; z-index: 4; display: flex; background: #0e0f14; border-top: 1px solid var(--line-2); }
+.vel-label { position: sticky; left: 0; z-index: 5; flex: none; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; justify-content: center; padding: 0 8px; font-size: 10px; color: var(--muted); }
+.vel-label em { font-style: normal; color: var(--c); font-size: 10px; }
+.vel-area { position: relative; flex: none; cursor: ns-resize; touch-action: none; background-image: linear-gradient(to top, #ffffff08 1px, transparent 1px); background-size: 100% 25%; }
+.vel-bar { position: absolute; bottom: 3px; border-radius: 2px 2px 0 0; background: var(--c); opacity: 0.85; pointer-events: none; }
