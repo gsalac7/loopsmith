@@ -543,3 +543,14 @@ input[type="range"] { accent-color: var(--c, var(--accent)); height: 18px; curso
 .crash { max-width: 560px; margin: 12vh auto; padding: 24px; background: var(--panel); border: 1px solid var(--line-2); border-radius: 14px; display: flex; flex-direction: column; gap: 12px; user-select: text; }
 .crash pre { white-space: pre-wrap; font: 12px var(--mono); color: var(--danger); background: #0b0c10; padding: 10px; border-radius: 8px; }
 .crash-actions { display: flex; gap: 8px; }
+
+/* Hum */
+.btn.hum-btn { border-color: color-mix(in srgb, var(--danger) 45%, var(--line-2)); }
+.hum-live { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 10px 0; }
+.hum-status { margin: 0; font-size: 18px; font-weight: 700; }
+.hum-live.record .hum-status { color: var(--danger); animation: pulse 1s ease-in-out infinite; }
+.hum-pitch { font: 700 56px var(--mono); color: var(--c, var(--melody)); min-height: 70px; }
+.hum-meter { width: 100%; height: 8px; border-radius: 999px; background: var(--raised); overflow: hidden; }
+.hum-meter div { height: 100%; background: var(--accent); transition: width 0.05s linear; }
+.hum-live.record .hum-meter div { background: var(--danger); }
+.hum-preview { height: 48px; }

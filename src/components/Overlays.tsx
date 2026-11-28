@@ -148,7 +148,8 @@ export function HelpModal() {
         <li><strong>Chords drive everything.</strong> Click a chord name to swap it, then update bass &amp; melody to match.</li>
         <li><strong>On the grid,</strong> shaded rows are the notes of the chord playing at that moment: notes there always sound good. ⌂ marks the home note.</li>
         <li><strong>Simple / Pro</strong> (top right): Pro shows note names, chord theory and every tool.</li>
-        <li><strong>Play along</strong> with your computer keyboard or a MIDI controller. Hit ● Rec while playing to record.</li>
+        <li><strong>Play along</strong> with your computer keyboard or a MIDI controller. Hit ● Rec while playing to record, or click <strong>🎤 Hum it</strong> to sing a melody.</li>
+        <li><strong>Make it a song:</strong> click ✨ Arrange a song in the bar under the top bar, then switch between 🔁 Loop and 🎬 Song.</li>
         <li><strong>Take it to your DAW:</strong> drag a track's ⠿ MIDI handle out, or use Export.</li>
       </ol>
       <table className="shortcuts">

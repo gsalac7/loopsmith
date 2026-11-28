@@ -1,8 +1,9 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useStore } from "../store/useStore";
 import { importMidiFile, refitToChords } from "../store/actions";
 import { DrumGrid } from "./DrumGrid";
 import { SoundEditor } from "./SoundEditor";
+import { HumPanel } from "./HumPanel";
 import { PianoRoll } from "./PianoRoll";
 import { Seg } from "./ui";
 import { TRACK_META } from "../lib/trackMeta";
@@ -20,6 +21,7 @@ export function Editor() {
   const pro = useStore((s) => s.pro);
   const caption = useStore((s) => s.caption);
   const tab = useStore((s) => s.editorTab);
+  const [humming, setHumming] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const { set } = useStore.getState();
 
@@ -48,6 +50,9 @@ export function Editor() {
             ↻ Update bass &amp; melody to match
           </button>
         )}
+        {tab === "notes" && (kind === "melody" || kind === "bass") && (
+          <button className="btn small hum-btn" onClick={() => setHumming(true)} title="Hum or sing a line into your mic and it becomes notes">🎤 Hum it</button>
+        )}
         {tab === "notes" && <button className="btn small" onClick={() => fileRef.current?.click()} title="Load a .mid file into this track">Import MIDI</button>}
         <input ref={fileRef} type="file" accept=".mid,.midi,audio/midi" hidden onChange={(e) => {
           const f = e.target.files?.[0];
@@ -61,6 +66,7 @@ export function Editor() {
           <button className="icon-btn" onClick={() => set({ caption: null })} aria-label="Dismiss">✕</button>
         </div>
       )}
+      {humming && (kind === "melody" || kind === "bass") && <HumPanel kind={kind} onClose={() => setHumming(false)} />}
       {tab === "sound" ? <SoundEditor /> : kind === "drums" ? <DrumGrid /> : <PianoRoll key={kind} kind={kind} />}
     </section>
   );

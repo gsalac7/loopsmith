@@ -47,6 +47,15 @@ It is a ground-up rewrite of my master's project, [SampleMusicTool (Harmonix)](h
 - **Mixer:** volume, mute, solo, reverb and dotted-8th echo sends, swing and humanized playback.
 - **Undo/redo** for everything. A slider drag counts as one step.
 
+**From loop to song**
+- **🎬 Song mode:** sections (Intro, Verse, Build-up, Hook, Bridge, Breakdown, Outro) are variations of your loop. Each track can be Off, Light (e.g. just kick & snare, roots only, a sparse melody), Full, or Alt (hats only, octave up, rhythmic chords), with an optional fill at the end. Edit the loop and every section updates.
+- **✨ Auto-arrange** builds a typical structure for your genre. Play from any section, reorder, duplicate, and export the full song as MIDI or WAV.
+
+**Your voice and your hands**
+- **🎤 Hum it:** hum or sing a line. After a one-loop count-in, Loopsmith tracks your pitch (YIN), splits it into notes, snaps them to the beat and the key, and moves them into the melody's (or bass's) register.
+- **Velocity lane** under the piano roll and drum grid: drag to paint how hard notes play, for example a hi-hat roll swell.
+- **Pump (sidechain):** the kick ducks bass, chords or melody, for the classic house/EDM breathing sound.
+
 **Sound design (all synthesized in code)**
 - **~30 presets** across Bass, Lead, Pad, Keys, Pluck, Bell, plus sampled piano, electric piano, marimba and strings.
 - **Mono or poly for any sound.** Mono plays one note at a time with glide (legato on the keyboard too); poly plays chords.
@@ -108,13 +117,17 @@ src/
     generators/        drums, bass, melody, chords, genres (Inspire), transforms,
                        scoring (musical quality), candidates (options & breeding)
     midi.ts            MIDI export/import, drag-to-DAW
+    song.ts            Song sections derived from the loop, timeline, flattening
+    pitch.ts           YIN pitch detection and hummed-pitch → notes
+    meter.ts           Time signatures and beat groupings
     ai/magenta.ts      Lazy-loaded Magenta models and conversions
   audio/
     patches.ts         Sound presets as data, random sound design, drum kit recipes
     voices.ts          Builds Tone.js synths/kits from patches; live parameter updates
     rig.ts             Tracks' instruments, mixer, effects; schedules one step at a time
     engine.ts          Live transport, reads the current project every 16th note
-    render.ts          Offline WAV rendering using the same rig, so exports match playback
+    render.ts          Offline WAV rendering (parallel pieces) using the same rig as playback
+    hum.ts             Microphone recording for hum-to-melody
     input.ts           MIDI controllers and computer keyboard
   store/               Zustand state, undo/redo, autosave, actions
   components/          React UI
