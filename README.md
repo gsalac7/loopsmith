@@ -6,6 +6,15 @@ It is a ground-up rewrite of my master's project, [SampleMusicTool (Harmonix)](h
 
 ## Features
 
+**Made for people who don't read music**
+- **Welcome screen:** pick a genre card and a full loop starts playing.
+- **Plain-English captions** after every action explain what was made, for example "Catchy hook with about 6 notes per bar, repeats a phrase so it sticks in your head, follows your chords (Am → F → Dm → Em), and ends on a resolved, home note."
+- **Mood instead of theory:** key and scale are one picker ("Dark & emotional", "Smooth & soulful", "Dreamy & floating"…), with the moods that suit your genre listed first.
+- **Sliders with plain ends:** "Fewer ↔ More notes", "Smooth ↔ Jumpy", "Keeps changing ↔ Catchy".
+- **Simple / Pro switch.** Simple hides note names, roman numerals and advanced tools; Pro shows everything.
+- **Visual cues:** the chord playing right now lights up, shaded rows mark that chord's notes, ⌂ marks the home note, and "Only show notes that fit" hides notes that would clash.
+
+
 **Generate**
 - **Inspire me.** Pick a genre (Trap, UK Drill, Lo-fi, Boom Bap, House, Techno, Drum & Bass, Afrobeats, Reggaeton, Synthwave, R&B, Pop) to get a full loop: tempo, key, sounds, chords, drums, bass and melody.
 - **Lock tracks** you like. Inspire and regenerate leave locked tracks alone.
@@ -22,6 +31,12 @@ It is a ground-up rewrite of my master's project, [SampleMusicTool (Harmonix)](h
   - AI improvisation over your exact chord progression
   - AI continuation of the melody you started
   - AI trio: melody, bass and drums written together
+
+**Music theory that holds up**
+- Modes are built the way producers use them: plain major/minor chords plus each mode's color chord (Dorian's bright IV, Phrygian's dark ♭II, harmonic minor's major V), with no accidental diminished or augmented chords.
+- Minor-feel moods in a major key (and the reverse) borrow from the parallel key, as the mood name promises.
+- Pentatonic and blues melodies stay in their 5–6 notes, even over full chords.
+- Notes are spelled for the key (D♭ in F minor, C# in E major).
 
 **Shape**
 - **Drum grid:** paint with drag, accents with Shift, ghost notes with Alt, rolls with right-click.

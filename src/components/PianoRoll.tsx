@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type { Note, NoteTrackKind, Project } from "../lib/types";
 import { STEPS_PER_BAR } from "../lib/types";
-import { chordPcs, inScale, isBlackKey, noteName, noteNamesFor, pc } from "../lib/theory";
+import { chordPcs, fittingPcs, inScale, isBlackKey, noteName, noteNamesFor, pc } from "../lib/theory";
 import { useStore } from "../store/useStore";
 import { setNotes } from "../store/actions";
 import { engine } from "../audio/engine";
@@ -35,6 +35,7 @@ export function PianoRoll({ kind }: { kind: NoteTrackKind }) {
   const scale = useStore((s) => s.project.scale);
   const chords = useStore((s) => s.project.chords);
   const fold = useStore((s) => s.foldScale);
+  const pro = useStore((s) => s.pro);
   const drawLen = useStore((s) => s.drawLen[kind]);
   const total = bars * STEPS_PER_BAR;
 
@@ -51,10 +52,12 @@ export function PianoRoll({ kind }: { kind: NoteTrackKind }) {
       lo = Math.min(lo, n.pitch - 2);
       hi = Math.max(hi, n.pitch + 2);
     }
+    // "Fits" = the scale plus the notes of the chords you're using (so borrowed chords' notes show).
+    const fit = fittingPcs(key, scale, chords);
     const out: number[] = [];
-    for (let p = hi; p >= lo; p--) if (!fold || inScale(p, key, scale)) out.push(p);
+    for (let p = hi; p >= lo; p--) if (!fold || fit.has(pc(p))) out.push(p);
     return out;
-  }, [kind, notes, fold, key, scale]);
+  }, [kind, notes, fold, key, scale, chords]);
 
   // Rows stretch to fill the panel (ruler 22 + chord strip 34 + hint/scrollbar ~34), within limits.
   const rowH = Math.max(fold ? 16 : 12, Math.min(fold ? 30 : 20, Math.floor((height - 22 - 34 - 34) / rows.length)));
@@ -199,7 +202,7 @@ export function PianoRoll({ kind }: { kind: NoteTrackKind }) {
                   onPointerDown={() => engine.audition(kind, p, 100, 4)}
                   tabIndex={-1}
                 >
-                  {fold || pc(p) === 0 || pc(p) === keyPc ? noteName(p, names) : ""}
+                  {pro ? (fold || pc(p) === 0 || pc(p) === keyPc ? noteName(p, names) : "") : pc(p) === keyPc ? `${names[keyPc]} ⌂` : pc(p) === 0 ? noteName(p, names) : ""}
                 </button>
               ))}
             </div>
@@ -225,7 +228,7 @@ export function PianoRoll({ kind }: { kind: NoteTrackKind }) {
               {notes.map((n, i) => (
                 <div
                   key={i}
-                  className={`note ${n.slide ? "slide" : ""} ${fold && !inScale(n.pitch, key, scale) ? "outside" : ""}`}
+                  className={`note ${n.slide ? "slide" : ""} ${fold && !rows.includes(n.pitch) ? "outside" : ""}`}
                   style={{ left: n.start * cellW + 1, top: rowOf(n.pitch) * rowH + 1, width: Math.max(4, n.dur * cellW - 2), height: rowH - 2, opacity: 0.45 + (n.vel / 127) * 0.55 }}
                   title={`${noteName(n.pitch, names)} · vel ${n.vel}${n.slide ? " · glide" : ""}`}
                 >
@@ -238,8 +241,10 @@ export function PianoRoll({ kind }: { kind: NoteTrackKind }) {
         </div>
       </div>
       <p className="hint">
-        Click to draw · click a note to delete · drag to move · drag the right edge to resize
-        {kind === "bass" ? " · right-click a note to glide into it (808 slides)" : " · right-click to delete"}
+        <span className="legend"><i className="lg-chord" /> notes of the chord playing</span>
+        <span className="legend"><i className="lg-home" /> ⌂ home note</span>
+        Click to draw · click a note to delete · drag to move · drag its right edge to make it longer
+        {kind === "bass" ? " · right-click a note to slide into it" : ""}
       </p>
     </div>
   );

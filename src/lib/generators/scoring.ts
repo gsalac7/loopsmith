@@ -45,6 +45,11 @@ function topLine(notes: Note[]): Note[] {
   return sortByStart([...byStart.values()]);
 }
 
+/** In the scale, or a note of the chord playing at that moment (e.g. a borrowed chord's notes). */
+function fits(pitch: number, step: number, ctx: ScoreContext): boolean {
+  return inScale(pitch, ctx.key, ctx.scale) || (ctx.chords.length > 0 && isChordTone(pitch, step, ctx.chords));
+}
+
 function isChordTone(pitch: number, step: number, chords: ChordEvent[]): boolean {
   const c = chordAt(chords, step);
   return !c || chordPcs(c).includes(pc(pitch));
@@ -121,7 +126,7 @@ export function scoreMelody(notes: Note[], ctx: ScoreContext, s: MelodySettings,
   const variety = s.style === "counter" ? 1 : longestRun <= 3 ? 1 : longestRun <= 5 ? 0.5 : 0.1;
 
   // Stay in key and in the chosen register.
-  const inKey = line.filter((n) => inScale(n.pitch, ctx.key, ctx.scale)).length / line.length;
+  const inKey = line.filter((n) => fits(n.pitch, n.start, ctx)).length / line.length;
   const avg = pitches.reduce((a, b) => a + b, 0) / pitches.length;
   const register = near(avg, s.octave, 10);
 
@@ -190,7 +195,7 @@ export function scoreBass(notes: Note[], ctx: ScoreContext, s: BassSettings, kic
   const groove = near(barRepetition(line.map((n) => n.start), ctx.bars), s.style === "walking" ? 1 : 0.75, 0.5);
   // Styles whose rhythm is fixed by design (or by the kick) are not judged on density.
   const density = ["pulse", "walking", "followKick", "house", "reggaeton"].includes(s.style) ? 1 : near(line.length / ctx.bars, 2 + s.density * 6, 5);
-  const inKey = s.style === "walking" ? 1 : line.filter((n) => inScale(n.pitch, ctx.key, ctx.scale)).length / line.length;
+  const inKey = s.style === "walking" ? 1 : line.filter((n) => fits(n.pitch, n.start, ctx)).length / line.length;
 
   return combine([
     ["Root on chord", rootOnChange, 2],

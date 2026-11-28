@@ -1,16 +1,22 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-export function Slider({ label, value, min = 0, max = 1, step = 0.01, onChange, format, title }: {
+export function Slider({ label, value, min = 0, max = 1, step = 0.01, onChange, format, title, ends, showValue }: {
   label: string; value: number; min?: number; max?: number; step?: number;
   onChange: (v: number) => void; format?: (v: number) => string; title?: string;
+  /** Plain-language ends, e.g. ["Fewer notes", "More notes"], shown instead of a percentage. */
+  ends?: [string, string];
+  showValue?: boolean;
 }) {
+  const value100 = `${Math.round(((value - min) / (max - min)) * 100)}%`;
+  const showNumber = showValue ?? !ends;
   return (
     <label className="slider" title={title}>
       <span className="slider-top">
         <span>{label}</span>
-        <span className="mono">{format ? format(value) : `${Math.round(((value - min) / (max - min)) * 100)}%`}</span>
+        {showNumber && <span className="mono">{format ? format(value) : value100}</span>}
       </span>
       <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} />
+      {ends && <span className="slider-ends"><span>{ends[0]}</span><span>{ends[1]}</span></span>}
     </label>
   );
 }

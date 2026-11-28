@@ -3,6 +3,8 @@ import { useStore } from "../store/useStore";
 import { loadBank, saveBank, type BankEntry } from "../store/persist";
 import { noteNamesFor, scaleDef } from "../lib/theory";
 import { GENRES } from "../lib/generators/genres";
+import { inspireMe } from "../store/actions";
+import { engine } from "../audio/engine";
 import { Modal } from "./ui";
 
 export function Toasts() {
@@ -82,6 +84,41 @@ function NameInput({ onSubmit }: { onSubmit: () => void }) {
   );
 }
 
+/** First visit: pick a genre and hear a loop immediately. */
+export function Welcome() {
+  const open = useStore((s) => s.welcomeOpen);
+  if (!open) return null;
+  const close = () => {
+    localStorage.setItem("loopsmith:welcomed", "1");
+    useStore.getState().set({ welcomeOpen: false });
+  };
+  const start = (genre: string) => {
+    close();
+    inspireMe(genre);
+    engine.play();
+  };
+  return (
+    <Modal title="👋 Welcome to Loopsmith" onClose={close}>
+      <p className="welcome-lead">Make beats, basslines and melodies in seconds. No music theory needed.</p>
+      <ol className="steps3">
+        <li><strong>Pick a vibe</strong> below to hear a full loop</li>
+        <li><strong>Click a track</strong> (Drums, Bass, Melody, Chords) and hit 🎲 Generate until you love it</li>
+        <li><strong>Lock 🔒</strong> what you like, then drag it into your music software</li>
+      </ol>
+      <p className="picker-label">What are you making?</p>
+      <div className="genre-cards">
+        {Object.entries(GENRES).map(([id, g]) => (
+          <button key={id} className="genre-card" onClick={() => start(id)}>
+            <span className="genre-emoji">{g.emoji}</span>
+            <span>{g.name}</span>
+          </button>
+        ))}
+      </div>
+      <button className="link-btn center" onClick={close}>I'll look around first</button>
+    </Modal>
+  );
+}
+
 const SHORTCUTS: [string, string][] = [
   ["Space", "Play / stop"],
   ["Enter", "Generate the selected track"],
@@ -104,10 +141,13 @@ export function HelpModal() {
     <Modal title="How Loopsmith works" onClose={() => useStore.getState().set({ helpOpen: false })}>
       <ol className="howto">
         <li><strong>Pick a genre and hit ✨ Inspire me</strong> for a full loop: chords, drums, bass and melody that fit together.</li>
+        <li><strong>🎨 Mood</strong> sets how it feels (dark, happy, dreamy…). The key just moves everything higher or lower.</li>
         <li><strong>Lock 🔒 what you like</strong>, then Inspire again. Locked tracks stay put.</li>
         <li><strong>Select a track</strong> to edit it, tweak its style on the right, or press <kbd>Enter</kbd> for a new take. Every Generate tries dozens of takes and keeps the best-scoring one. Sliders re-shape the same idea.</li>
         <li><strong>Can't decide?</strong> 🔀 Show 4 options lets you audition takes in the loop, and ♥ More like this breeds variations of the one you like.</li>
-        <li><strong>Chords drive everything.</strong> Click a chord name to swap it, then re-fit bass &amp; melody.</li>
+        <li><strong>Chords drive everything.</strong> Click a chord name to swap it, then update bass &amp; melody to match.</li>
+        <li><strong>On the grid,</strong> shaded rows are the notes of the chord playing at that moment: notes there always sound good. ⌂ marks the home note.</li>
+        <li><strong>Simple / Pro</strong> (top right): Pro shows note names, chord theory and every tool.</li>
         <li><strong>Play along</strong> with your computer keyboard or a MIDI controller. Hit ● Rec while playing to record.</li>
         <li><strong>Take it to your DAW:</strong> drag a track's ⠿ MIDI handle out, or use Export.</li>
       </ol>

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createRng } from "./rng";
 import { STEPS_PER_BAR, type Project } from "./types";
-import { chordName, diatonicChord, inScale, noteNamesFor, romanNumeral, scalePcs, voiceChord, bestTransposition, snapToScale } from "./theory";
+import { chordAt, chordName, chordPcs, diatonicChord, inScale, noteNamesFor, pc, romanNumeral, scalePcs, voiceChord, bestTransposition, snapToScale, SCALES } from "./theory";
+import type { ChordEvent } from "./types";
 import { generateDrums, DRUM_GENRES, DRUM_LANES } from "./generators/drums";
 import { generateBass, BASS_STYLES } from "./generators/bass";
 import { generateMelody, MELODY_STYLES } from "./generators/melody";
@@ -27,6 +28,18 @@ describe("theory", () => {
     expect(romanNumeral(diatonicChord(9, "minor", 0, "triad"), 9)).toBe("i");
     expect(romanNumeral(diatonicChord(9, "minor", 5, "triad"), 9)).toBe("♭VI");
     expect(romanNumeral(diatonicChord(0, "major", 4, "7th"), 0)).toBe("V7");
+  });
+
+  it("modes use plain chords plus their color chord, never accidental dim/aug", () => {
+    const names = (scale: string) => [0, 1, 2, 3, 4, 5, 6].map((d) => chordName(diatonicChord(9, scale, d, "triad")));
+    expect(names("harmonicMinor")).toEqual(["Am", "Bdim", "C", "Dm", "E", "F", "G"]); // major V, no C+ / G#dim
+    expect(names("dorian")).toEqual(["Am", "Bm", "C", "D", "Em", "F", "G"]); // bright IV
+    expect(names("phrygian")).toEqual(["Am", "Bb", "C", "Dm", "Em", "F", "Gm"]); // dark bII
+    expect(chordName(diatonicChord(0, "lydian", 1, "triad"))).toBe("D"); // lydian II
+  });
+
+  it("minor moods in a major key borrow from the parallel minor", () => {
+    expect(chordName(diatonicChord(0, "major", 5, "triad", "minor"))).toBe("Ab"); // bVI, not Am
   });
 
   it("pentatonic scales borrow chords from their parent scale", () => {
@@ -125,6 +138,32 @@ describe("generators", () => {
         if (style !== "walking") for (const n of notes) expect(inScale(n.pitch, 9, "minor"), `${style} ${n.pitch}`).toBe(true);
       }
     }
+  });
+
+  it("in every scale, melody and bass notes fit (in scale, or a note of the chord playing)", () => {
+    const fitsAt = (pitch: number, step: number, key: number, scale: string, prog: ChordEvent[]) => {
+      const c = chordAt(prog, step);
+      return inScale(pitch, key, scale) || (!!c && chordPcs(c).includes(pc(pitch)));
+    };
+    for (const scale of Object.keys(SCALES)) {
+      for (const mood of Object.keys(MOODS)) {
+        const prog = generateProgression(2, scale, 4, { mood, ext: "7th", rhythm: "sustain", harmonicRhythm: "bar", centre: 60 }, createRng(5));
+        for (const style of ["hook", "lead", "pluck"] as MelodyStyle[]) {
+          const mel = generateMelody(2, scale, prog, 4, { style, octave: 72, density: 0.6, range: 14, movement: 0.5, repetition: 0.5 }, createRng(9));
+          for (const n of mel) expect(fitsAt(n.pitch, n.start, 2, scale, prog), `${scale}/${mood}/${style} ${n.pitch}`).toBe(true);
+        }
+        for (const style of ["808", "root", "acid", "funk"] as BassStyle[]) {
+          const bass = generateBass(2, scale, prog, 4, [0, 10, 16], { style, octave: 38, density: 0.6, slides: 0.5 }, createRng(3));
+          for (const n of bass) expect(fitsAt(n.pitch, n.start, 2, scale, prog), `${scale}/${mood}/${style} ${n.pitch}`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("pentatonic melodies stay pentatonic on strong beats", () => {
+    const prog = generateProgression(9, "minorPentatonic", 4, { mood: "epic", ext: "triad", rhythm: "sustain", harmonicRhythm: "bar", centre: 60 }, createRng(1));
+    const mel = generateMelody(9, "minorPentatonic", prog, 4, { style: "hook", octave: 72, density: 0.6, range: 14, movement: 0.4, repetition: 0.5 }, createRng(2));
+    for (const n of mel) expect(inScale(n.pitch, 9, "minorPentatonic"), String(n.pitch)).toBe(true);
   });
 
   it("every melody style fits the key and lands strong beats on chord tones", () => {

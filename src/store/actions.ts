@@ -10,6 +10,7 @@ import { downloadBytes, midiFileName, parseMidi, projectToMidi } from "../lib/mi
 import type { ModelId } from "../lib/ai/magenta";
 import { getProject, useStore } from "./useStore";
 import { engine } from "../audio/engine";
+import { describeLoop, describeTrack, keyText } from "../lib/describe";
 
 const st = () => useStore.getState();
 
@@ -42,6 +43,7 @@ export function patchSettings<K extends TrackKind>(kind: K, patch: Partial<Proje
     };
     return next.tracks[kind].locked ? next : regenerateTrack(next, kind, next.tracks[kind].seed);
   }, `settings:${kind}:${Object.keys(patch).join(",")}`);
+  if (!getProject().tracks[kind].locked) explain(kind);
   if (kind === "chords" && JSON.stringify(getProject().chords) !== JSON.stringify(chordsBefore)) st().set({ chordsDirty: true });
 }
 
@@ -49,11 +51,17 @@ export function patchSettings<K extends TrackKind>(kind: K, patch: Partial<Proje
 
 const LABEL: Record<TrackKind, string> = { drums: "Drums", bass: "Bass", melody: "Melody", chords: "Chords" };
 
+/** Show a plain-English caption of what a track now contains. */
+function explain(kind: TrackKind, prefix = "") {
+  st().set({ caption: { kind, text: prefix + describeTrack(getProject(), kind) } });
+}
+
 export function generate(kind: TrackKind) {
   const p = getProject();
   if (p.tracks[kind].locked) return st().toast(`${LABEL[kind]} is locked. Unlock it to regenerate.`, "info");
   // Tries dozens of takes and keeps the best-scoring one (see generators/scoring.ts).
   st().commit((proj) => generateBest(proj, kind, createRng(newSeed())));
+  explain(kind);
   if (kind === "chords") {
     st().set({ chordsDirty: true });
     offerRefit("New chords");
@@ -76,13 +84,12 @@ export function refitToChords() {
     }
     return next;
   });
-  st().set({ chordsDirty: false });
-  st().toast("Bass & melody now follow the chords", "success");
+  st().set({ chordsDirty: false, caption: { kind: "melody", text: `↻ Bass & melody now follow your new chords. ${describeTrack(getProject(), "melody")}` } });
 }
 
 export function inspireMe(genreId: string) {
   st().commit((p) => inspire(p, genreId, createRng(newSeed())));
-  st().set({ chordsDirty: false });
+  st().set({ chordsDirty: false, caption: { kind: "all", text: describeLoop(getProject()) } });
 }
 
 export function regenerateAllUnlocked() {
@@ -97,6 +104,7 @@ export function variation(kind: TrackKind) {
   const [child] = breed(p, kind, parent, createRng(newSeed()), 1);
   if (!child) return st().toast("Nothing to vary yet. Generate or draw something first.");
   st().commit((q) => applyCandidate(q, kind, child));
+  explain(kind, "Variation: ");
   if (kind === "chords") st().set({ chordsDirty: true });
 }
 
@@ -118,6 +126,7 @@ export function previewOption(index: number) {
   if (!pk || !pk.candidates[index]) return;
   st().update((p) => applyCandidate(p, pk.kind, pk.candidates[index]));
   st().set({ picker: { ...pk, active: index } });
+  explain(pk.kind, `Previewing ${pk.candidates[index].parent ? "your pick" : `option ${index + 1}`}: `);
   if (!st().playing) engine.play();
 }
 
@@ -127,6 +136,7 @@ export function keepOption() {
   st().set({ picker: null });
   if (pk.active === null) return;
   st().pushHistory(pk.before);
+  explain(pk.kind, "Kept: ");
   if (pk.kind === "chords") {
     st().set({ chordsDirty: true });
     offerRefit("Chords changed");
@@ -137,7 +147,7 @@ export function cancelOptions() {
   const pk = st().picker;
   if (!pk) return;
   if (pk.active !== null) st().update((p) => applyCandidate(p, pk.kind, pk.original));
-  st().set({ picker: null });
+  st().set({ picker: null, caption: null });
 }
 
 /** Breed three children from an option; the parent stays as the first card. */
@@ -255,6 +265,13 @@ export function setScale(scale: string) {
 }
 
 /** Change loop length: repeats content when growing, trims when shrinking. */
+export function setMood(key: number, scale: string) {
+  const p = getProject();
+  if (scale !== p.scale) setScale(scale);
+  if (key !== getProject().key) setKey(key);
+  st().set({ caption: { kind: "all", text: `🎨 Now ${keyText(getProject())}. Everything was moved over, so your ideas are kept.` } });
+}
+
 export function setBars(bars: number) {
   st().commit((p) => resizeProject(p, bars));
 }
@@ -373,7 +390,8 @@ export async function runAi(action: AiAction) {
     if (next) {
       const result = next;
       st().commit(() => result);
-      st().toast("AI idea ready", "success");
+      if (action === "trio") st().set({ caption: { kind: "all", text: `🤖 AI band wrote melody, bass and drums together, then moved them into your ${keyText(getProject())} key.` } });
+      else explain(st().selected, "🤖 AI: ");
     }
   } catch (e) {
     if (downloadToast) st().dismissToast(downloadToast);

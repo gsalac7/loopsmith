@@ -60,7 +60,8 @@ export function generateProgression(
   const events: ChordEvent[] = [];
   for (let start = 0, i = 0; start < total; start += len, i++) {
     const d = degrees[i % degrees.length];
-    const { root, intervals } = diatonicChord(key, scale, d, settings.ext);
+    const moodFamily = MOODS[settings.mood]?.degrees.length ? MOODS[settings.mood].family : undefined;
+    const { root, intervals } = diatonicChord(key, scale, d, settings.ext, moodFamily);
     events.push({ start, dur: Math.min(len, total - start), root, intervals });
   }
   return events;

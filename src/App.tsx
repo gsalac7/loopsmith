@@ -10,7 +10,7 @@ import { TrackList } from "./components/TrackList";
 import { Editor } from "./components/Editor";
 import { GeneratePanel } from "./components/GeneratePanel";
 import { KeyboardBar } from "./components/KeyboardBar";
-import { HelpModal, IdeaBank, Toasts } from "./components/Overlays";
+import { HelpModal, IdeaBank, Toasts, Welcome } from "./components/Overlays";
 
 export default function App() {
   useEffect(() => {
@@ -67,6 +67,7 @@ export default function App() {
       <Toasts />
       <IdeaBank />
       <HelpModal />
+      <Welcome />
     </div>
   );
 }

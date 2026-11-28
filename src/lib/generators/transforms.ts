@@ -86,7 +86,7 @@ export function mutateNotes(
     if (!rng.chance(amount)) return n;
     let pitch = scaleStep(n.pitch, rng.pick([-2, -1, 1, 2]), key, scale);
     const c = chordAt(chords, n.start);
-    if (c && n.start % 4 === 0) pitch = nearestChordTone(c, pitch);
+    if (c && n.start % 4 === 0) pitch = nearestChordTone(c, pitch, { key, scale });
     return { ...n, pitch };
   });
   // Drop a few

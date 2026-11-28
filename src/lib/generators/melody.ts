@@ -1,7 +1,7 @@
 import type { Rng } from "../rng";
 import type { ChordEvent, MelodySettings, MelodyStyle, Note } from "../types";
 import { STEPS_PER_BAR } from "../types";
-import { chordAt, chordPcs, nearestChordTone, nearestPitchOfClass, scaleStep, voiceChord } from "../theory";
+import { chordAt, chordPcs, nearestChordTone, nearestPitchOfClass, scalePcs, scaleStep, voiceChord } from "../theory";
 
 export const MELODY_STYLES: Record<MelodyStyle, string> = {
   hook: "Catchy hook",
@@ -79,7 +79,7 @@ function realise(ctx: Ctx, motif: Motif, offset: number, startPitch: number, gat
     const chord = chordAt(ctx.chords, step);
     pitch = scaleStep(pitch, motif.moves[i], ctx.key, ctx.scale);
     // Strong beats land on chord tones so the melody always "fits" the harmony.
-    if (chord && (rel % 4 === 0 || i === 0)) pitch = nearestChordTone(chord, pitch);
+    if (chord && (rel % 4 === 0 || i === 0)) pitch = nearestChordTone(chord, pitch, ctx);
     pitch = fold(pitch, ctx);
     const next = motif.onsets[i + 1] ?? motif.length;
     const dur = Math.max(1, Math.round((next - rel) * gate));
@@ -92,7 +92,12 @@ function resolveEnding(notes: Note[], ctx: Ctx): void {
   const last = notes[notes.length - 1];
   if (!last) return;
   const chord = chordAt(ctx.chords, last.start);
-  const target = chord ? nearestPitchOfClass(ctx.rng.chance(0.6) ? chord.root : chordPcs(chord)[1], last.pitch) : last.pitch;
+  if (!chord) return;
+  // End on the root (or third) of the last chord, as long as that note is in the scale.
+  const homes = [chord.root, chordPcs(chord)[1]].filter((p) => scalePcs(ctx.key, ctx.scale).includes(p));
+  const target = homes.length
+    ? nearestPitchOfClass(homes.length > 1 && !ctx.rng.chance(0.6) ? homes[1] : homes[0], last.pitch)
+    : nearestChordTone(chord, last.pitch, ctx);
   last.pitch = fold(target, ctx);
 }
 
@@ -102,7 +107,7 @@ const styles: Record<MelodyStyle, (ctx: Ctx) => Note[]> = {
     const a = makeMotif(ctx, motifLen, ONSET_WEIGHTS);
     const b = makeMotif(ctx, motifLen, ONSET_WEIGHTS);
     const notes: Note[] = [];
-    const anchor = nearestChordTone(chordAt(ctx.chords, 0) ?? { root: ctx.key, intervals: [0, 4, 7] }, ctx.s.octave);
+    const anchor = nearestChordTone(chordAt(ctx.chords, 0) ?? { root: ctx.key, intervals: [0, 4, 7] }, ctx.s.octave, ctx);
     for (let bar = 0; bar < ctx.bars; bar++) {
       // Call & response: A A' A B pattern (every 4th bar answers), repetition controls how strict.
       const isAnswer = bar % 4 === 3 || (bar % 2 === 1 && !ctx.rng.chance(ctx.s.repetition));
@@ -118,7 +123,7 @@ const styles: Record<MelodyStyle, (ctx: Ctx) => Note[]> = {
     const a = makeMotif(ctx, phrase, ONSET_WEIGHTS);
     const b = makeMotif(ctx, phrase, ONSET_WEIGHTS);
     const notes: Note[] = [];
-    let pitch = nearestChordTone(chordAt(ctx.chords, 0) ?? { root: ctx.key, intervals: [0, 4, 7] }, ctx.s.octave + 3);
+    let pitch = nearestChordTone(chordAt(ctx.chords, 0) ?? { root: ctx.key, intervals: [0, 4, 7] }, ctx.s.octave + 3, ctx);
     for (let off = 0, i = 0; off < ctx.bars * STEPS_PER_BAR; off += phrase, i++) {
       const motif = i % 2 === 0 || ctx.rng.chance(ctx.s.repetition * 0.6) ? a : b;
       const part = realise(ctx, motif, off, pitch, 1);
@@ -132,12 +137,12 @@ const styles: Record<MelodyStyle, (ctx: Ctx) => Note[]> = {
   pluck(ctx) {
     const a = makeMotif(ctx, STEPS_PER_BAR, SYNC_WEIGHTS);
     const notes: Note[] = [];
-    const anchor = nearestChordTone(chordAt(ctx.chords, 0) ?? { root: ctx.key, intervals: [0, 4, 7] }, ctx.s.octave);
+    const anchor = nearestChordTone(chordAt(ctx.chords, 0) ?? { root: ctx.key, intervals: [0, 4, 7] }, ctx.s.octave, ctx);
     for (let bar = 0; bar < ctx.bars; bar++) {
       const motif = bar % 2 === 1 && !ctx.rng.chance(ctx.s.repetition) ? makeMotif(ctx, STEPS_PER_BAR, SYNC_WEIGHTS) : a;
       const part = realise(ctx, motif, bar * STEPS_PER_BAR, anchor, 0.5).map((n) => {
         const c = chordAt(ctx.chords, n.start);
-        const pitch = c && ctx.rng.chance(0.7) ? fold(nearestChordTone(c, n.pitch), ctx) : n.pitch;
+        const pitch = c && ctx.rng.chance(0.7) ? fold(nearestChordTone(c, n.pitch, ctx), ctx) : n.pitch;
         return { ...n, pitch, dur: ctx.rng.chance(0.8) ? 1 : 2 };
       });
       notes.push(...part);

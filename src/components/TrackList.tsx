@@ -22,6 +22,7 @@ function TrackRow({ kind }: { kind: TrackKind }) {
   const track = useStore((s) => s.project.tracks[kind]);
   const bars = useStore((s) => s.project.bars);
   const selected = useStore((s) => s.selected === kind);
+  const pro = useStore((s) => s.pro);
   const select = () => useStore.getState().set({ selected: kind });
   const meta = TRACK_META[kind];
   const presets = presetsFor(kind);
@@ -35,7 +36,7 @@ function TrackRow({ kind }: { kind: TrackKind }) {
         <span
           className="drag-handle"
           draggable
-          title="Drag this clip into your DAW or desktop as a MIDI file"
+          title="Drag this into your music software (or the desktop) to get the notes as a MIDI file"
           onDragStart={(e) => {
             const p = useStore.getState().project;
             setDragMidi(e.nativeEvent, projectToMidi(p, [kind]), midiFileName(p, kind));
@@ -45,9 +46,9 @@ function TrackRow({ kind }: { kind: TrackKind }) {
       </div>
       <MiniPreview total={bars * STEPS_PER_BAR} hits={"hits" in track ? track.hits : undefined} notes={"notes" in track ? track.notes : undefined} />
       <div className="track-controls" onClick={(e) => e.stopPropagation()}>
-        <button className={`tbtn ${track.mute ? "on mute" : ""}`} onClick={() => patchTrack(kind, { mute: !track.mute })} title="Mute (M)" aria-pressed={track.mute}>M</button>
-        <button className={`tbtn ${track.solo ? "on solo" : ""}`} onClick={() => patchTrack(kind, { solo: !track.solo })} title="Solo" aria-pressed={track.solo}>S</button>
-        <button className={`tbtn ${track.locked ? "on lock" : ""}`} onClick={() => patchTrack(kind, { locked: !track.locked })} title="Lock: Inspire me won't change this track" aria-pressed={track.locked}>
+        <button className={`tbtn ${track.mute ? "on mute" : ""}`} onClick={() => patchTrack(kind, { mute: !track.mute })} title="Mute: silence this track (M)" aria-pressed={track.mute}>M</button>
+        <button className={`tbtn ${track.solo ? "on solo" : ""}`} onClick={() => patchTrack(kind, { solo: !track.solo })} title="Solo: hear only this track" aria-pressed={track.solo}>S</button>
+        <button className={`tbtn ${track.locked ? "on lock" : ""}`} onClick={() => patchTrack(kind, { locked: !track.locked })} title={track.locked ? "Locked: Inspire me keeps this track. Click to unlock." : "Lock this track so Inspire me keeps it"} aria-pressed={track.locked}>
           {track.locked ? "🔒" : "🔓"}
         </button>
         <input className="vol" type="range" min={0} max={1} step={0.01} value={track.volume} aria-label={`${meta.name} volume`}
@@ -58,9 +59,9 @@ function TrackRow({ kind }: { kind: TrackKind }) {
           {Object.entries(presets).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
       </div>
-      {selected && <div className="track-controls sends" onClick={(e) => e.stopPropagation()}>
-        <label title="Reverb send">Space<input type="range" min={0} max={1} step={0.01} value={track.reverb} onChange={(e) => patchTrack(kind, { reverb: Number(e.target.value) })} /></label>
-        <label title="Echo (dotted-8th delay) send">Echo<input type="range" min={0} max={1} step={0.01} value={track.delay} onChange={(e) => patchTrack(kind, { delay: Number(e.target.value) })} /></label>
+      {selected && pro && <div className="track-controls sends" onClick={(e) => e.stopPropagation()}>
+        <label title="Reverb: makes it sound like it's in a room or hall">Reverb<input type="range" min={0} max={1} step={0.01} value={track.reverb} onChange={(e) => patchTrack(kind, { reverb: Number(e.target.value) })} /></label>
+        <label title="Echo: repeats notes in time with the beat">Echo<input type="range" min={0} max={1} step={0.01} value={track.delay} onChange={(e) => patchTrack(kind, { delay: Number(e.target.value) })} /></label>
       </div>}
     </div>
   );

@@ -16,6 +16,8 @@ export function Editor() {
   const fold = useStore((s) => s.foldScale);
   const drawLen = useStore((s) => (kind === "drums" ? 0 : s.drawLen[kind]));
   const chordsDirty = useStore((s) => s.chordsDirty);
+  const pro = useStore((s) => s.pro);
+  const caption = useStore((s) => s.caption);
   const fileRef = useRef<HTMLInputElement>(null);
   const { set } = useStore.getState();
 
@@ -25,19 +27,19 @@ export function Editor() {
         <h2>{TRACK_META[kind].icon} {TRACK_META[kind].name}</h2>
         {kind !== "drums" && (
           <>
-            <div className="field inline"><span>Draw</span>
+            {pro && <div className="field inline"><span>Draw</span>
               <Seg value={drawLen} options={LENGTHS} label="Note length for drawing"
                 onChange={(v) => set({ drawLen: { ...useStore.getState().drawLen, [kind]: v } })} />
-            </div>
-            <label className="check" title="Only show notes in the key, so every note you draw fits">
-              <input type="checkbox" checked={fold} onChange={(e) => set({ foldScale: e.target.checked })} /> Scale lock
+            </div>}
+            <label className="check" title="Hide notes that would clash, so anything you draw sounds right">
+              <input type="checkbox" checked={fold} onChange={(e) => set({ foldScale: e.target.checked })} /> Only show notes that fit
             </label>
           </>
         )}
         <div className="spacer" />
         {chordsDirty && kind !== "drums" && (
-          <button className="btn refit" onClick={refitToChords} title="Regenerate bass & melody (same ideas) so they follow the new chords">
-            ↻ Re-fit bass &amp; melody to chords
+          <button className="btn refit" onClick={refitToChords} title="Rebuild bass & melody (same ideas) so they follow your new chords">
+            ↻ Update bass &amp; melody to match
           </button>
         )}
         <button className="btn small" onClick={() => fileRef.current?.click()} title="Load a .mid file into this track">Import MIDI</button>
@@ -47,6 +49,12 @@ export function Editor() {
           e.target.value = "";
         }} />
       </div>
+      {caption && (caption.kind === kind || caption.kind === "all") && (
+        <div className="caption" role="status">
+          <span>{caption.text}</span>
+          <button className="icon-btn" onClick={() => set({ caption: null })} aria-label="Dismiss">✕</button>
+        </div>
+      )}
       {kind === "drums" ? <DrumGrid /> : <PianoRoll key={kind} kind={kind} />}
     </section>
   );

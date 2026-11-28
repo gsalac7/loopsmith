@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useStore } from "../store/useStore";
+import { usePlayhead, useStore } from "../store/useStore";
 import { editChord } from "../store/actions";
 import { CHORD_QUALITIES, chordName, diatonicChord, noteNamesFor, romanNumeral, scaleDef } from "../lib/theory";
 
@@ -9,15 +9,18 @@ export function ChordStrip({ cellW, labelW }: { cellW: number; labelW: number })
   const key = useStore((s) => s.project.key);
   const scale = useStore((s) => s.project.scale);
   const names = noteNamesFor(key, scale);
+  const pro = useStore((s) => s.pro);
   const [open, setOpen] = useState<number | null>(null);
+  // Which chord is sounding right now, so you can connect what you hear with what you see.
+  const playingIndex = usePlayhead((s) => (s.step < 0 ? -1 : chords.findIndex((c) => s.step >= c.start && s.step < c.start + c.dur)));
 
   return (
     <div className="chordstrip" style={{ paddingLeft: labelW }}>
       {chords.map((c, i) => (
         <div key={i} className="chord-slot" style={{ left: labelW + c.start * cellW, width: c.dur * cellW }}>
-          <button className={`chord-chip ${open === i ? "open" : ""}`} onClick={() => setOpen(open === i ? null : i)} title="Change this chord">
+          <button className={`chord-chip ${open === i ? "open" : ""} ${playingIndex === i ? "playing" : ""}`} onClick={() => setOpen(open === i ? null : i)} title="Click to swap this chord">
             <strong>{chordName(c, names)}</strong>
-            {c.dur * cellW > 70 && <span className="roman">{romanNumeral(c, key)}</span>}
+            {pro && c.dur * cellW > 70 && <span className="roman">{romanNumeral(c, key)}</span>}
           </button>
           {open === i && <ChordPicker index={i} onClose={() => setOpen(null)} />}
         </div>
@@ -31,6 +34,8 @@ function ChordPicker({ index, onClose }: { index: number; onClose: () => void })
   const key = useStore((s) => s.project.key);
   const scale = useStore((s) => s.project.scale);
   const ext = useStore((s) => s.project.tracks.chords.settings.ext);
+  const pro = useStore((s) => s.pro);
+  const [more, setMore] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -52,15 +57,17 @@ function ChordPicker({ index, onClose }: { index: number; onClose: () => void })
 
   return (
     <div className="chord-picker" ref={ref} onPointerDown={(e) => e.stopPropagation()}>
-      <p className="picker-label">In key</p>
+      <p className="picker-label">{pro ? "In key" : "Chords that fit"}</p>
       <div className="chip-row">
         {diatonic.map((c, d) => (
           <button key={d} className={`chip ${c.root === chord.root && same(c.intervals, chord.intervals) ? "on" : ""}`} onClick={() => editChord(index, c)}>
             <strong>{chordName(c, names)}</strong>
-            <span className="roman">{romanNumeral(c, key)}</span>
+            {pro && <span className="roman">{romanNumeral(c, key)}</span>}
           </button>
         ))}
       </div>
+      {!pro && !more && <button className="link-btn" onClick={() => setMore(true)}>More chord colors…</button>}
+      {(pro || more) && <>
       <p className="picker-label">Flavor</p>
       <div className="chip-row">
         {CHORD_QUALITIES.map((q) => (
@@ -75,6 +82,7 @@ function ChordPicker({ index, onClose }: { index: number; onClose: () => void })
           <button key={n} className={`chip small ${r === chord.root ? "on" : ""}`} onClick={() => editChord(index, { root: r, intervals: chord.intervals })}>{n}</button>
         ))}
       </div>
+      </>}
     </div>
   );
 }

@@ -43,6 +43,9 @@ interface State {
   foldScale: boolean; // piano roll shows only in-scale rows ("no wrong notes")
   drawLen: Record<"bass" | "melody" | "chords", number>;
   picker: Picker | null;
+  pro: boolean; // Pro mode shows theory details and advanced controls
+  caption: { kind: TrackKind | "all"; text: string } | null; // plain-English "what just happened"
+  welcomeOpen: boolean;
 
   /**
    * Apply a content change and record it for undo. Calls sharing a `coalesce` key within a second
@@ -86,6 +89,9 @@ export const useStore = create<State>((set, get) => ({
   foldScale: true,
   drawLen: { bass: 4, melody: 2, chords: 16 },
   picker: null,
+  pro: localStorage.getItem("loopsmith:pro") === "1",
+  caption: null,
+  welcomeOpen: localStorage.getItem("loopsmith:welcomed") !== "1",
 
   commit: (fn, coalesce) => {
     const before = get().project;
@@ -124,9 +130,10 @@ export const useStore = create<State>((set, get) => ({
   dismissToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
 }));
 
-// Autosave the working project.
+// Autosave the working project and remember the Simple/Pro choice.
 useStore.subscribe((s, prev) => {
   if (s.project !== prev.project) saveProjectSoon(s.project);
+  if (s.pro !== prev.pro) localStorage.setItem("loopsmith:pro", s.pro ? "1" : "0");
 });
 
 /** Playhead lives in its own tiny store so the 16th-note updates only re-render the playhead. */

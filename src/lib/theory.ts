@@ -11,6 +11,8 @@ export const isBlackKey = (pitch: number) => [1, 3, 6, 8, 10].includes(pc(pitch)
 
 export interface ScaleDef {
   name: string;
+  vibe: string; // plain-language name for people who don't know theory
+  desc: string; // what it sounds like / where it's used
   intervals: number[];
   family: "major" | "minor";
   /** Scale used to build chords when this scale has fewer than 7 notes. */
@@ -18,16 +20,16 @@ export interface ScaleDef {
 }
 
 export const SCALES: Record<string, ScaleDef> = {
-  major: { name: "Major", intervals: [0, 2, 4, 5, 7, 9, 11], family: "major" },
-  minor: { name: "Minor", intervals: [0, 2, 3, 5, 7, 8, 10], family: "minor" },
-  harmonicMinor: { name: "Harmonic Minor", intervals: [0, 2, 3, 5, 7, 8, 11], family: "minor" },
-  dorian: { name: "Dorian", intervals: [0, 2, 3, 5, 7, 9, 10], family: "minor" },
-  phrygian: { name: "Phrygian", intervals: [0, 1, 3, 5, 7, 8, 10], family: "minor" },
-  lydian: { name: "Lydian", intervals: [0, 2, 4, 6, 7, 9, 11], family: "major" },
-  mixolydian: { name: "Mixolydian", intervals: [0, 2, 4, 5, 7, 9, 10], family: "major" },
-  majorPentatonic: { name: "Major Pentatonic", intervals: [0, 2, 4, 7, 9], family: "major", chordParent: "major" },
-  minorPentatonic: { name: "Minor Pentatonic", intervals: [0, 3, 5, 7, 10], family: "minor", chordParent: "minor" },
-  blues: { name: "Blues", intervals: [0, 3, 5, 6, 7, 10], family: "minor", chordParent: "minor" },
+  minor: { name: "Minor", vibe: "Dark & emotional", desc: "The go-to for trap, drill, R&B and most beats", intervals: [0, 2, 3, 5, 7, 8, 10], family: "minor" },
+  major: { name: "Major", vibe: "Happy & bright", desc: "Pop, feel-good, uplifting", intervals: [0, 2, 4, 5, 7, 9, 11], family: "major" },
+  harmonicMinor: { name: "Harmonic Minor", vibe: "Dramatic & exotic", desc: "Minor with a spicy twist: drill, dark trap, reggaeton", intervals: [0, 2, 3, 5, 7, 8, 11], family: "minor" },
+  dorian: { name: "Dorian", vibe: "Smooth & soulful", desc: "Minor but warmer: lo-fi, house, neo-soul", intervals: [0, 2, 3, 5, 7, 9, 10], family: "minor" },
+  phrygian: { name: "Phrygian", vibe: "Tense & mysterious", desc: "Dark, Middle-Eastern flavor: techno, hard trap", intervals: [0, 1, 3, 5, 7, 8, 10], family: "minor" },
+  lydian: { name: "Lydian", vibe: "Dreamy & floating", desc: "Bright with a magical edge: film, ambient", intervals: [0, 2, 4, 6, 7, 9, 11], family: "major" },
+  mixolydian: { name: "Mixolydian", vibe: "Bluesy & confident", desc: "Major with attitude: funk, afrobeats, rock", intervals: [0, 2, 4, 5, 7, 9, 10], family: "major" },
+  majorPentatonic: { name: "Major Pentatonic", vibe: "Simple & sunny", desc: "Only 5 notes, can't go wrong: catchy hooks", intervals: [0, 2, 4, 7, 9], family: "major", chordParent: "major" },
+  minorPentatonic: { name: "Minor Pentatonic", vibe: "Simple & moody", desc: "Only 5 notes, can't go wrong: hip-hop hooks", intervals: [0, 3, 5, 7, 10], family: "minor", chordParent: "minor" },
+  blues: { name: "Blues", vibe: "Gritty & bluesy", desc: "Minor pentatonic plus the 'blue' note", intervals: [0, 3, 5, 6, 7, 10], family: "minor", chordParent: "minor" },
 };
 
 export const scaleDef = (scale: string) => SCALES[scale] ?? SCALES.minor;
@@ -101,8 +103,8 @@ export function nearestPitchOfClass(pitchClass: number, target: number): number 
 
 // ─── Chords ──────────────────────────────────────────────────────────────────
 
-/** Diatonic chord on a scale degree (0-based), stacked in thirds. */
-export function diatonicChord(key: number, scale: string, degree: number, ext: ChordExt): { root: number; intervals: number[] } {
+/** Chord on a scale degree (0-based), stacked in thirds from the scale's notes. */
+function stackedChord(key: number, scale: string, degree: number, ext: ChordExt): { root: number; intervals: number[] } {
   const def = scaleDef(scale);
   const parent = def.chordParent ? scaleDef(def.chordParent) : def;
   const iv = parent.intervals;
@@ -117,6 +119,37 @@ export function diatonicChord(key: number, scale: string, degree: number, ext: C
     intervals.push(semis);
   }
   return { root: pc(key + rootOffset), intervals };
+}
+
+const isUnstable = (c: { intervals: number[] }) =>
+  (c.intervals[1] === 3 && c.intervals[2] === 6) || (c.intervals[1] === 4 && c.intervals[2] === 8); // dim / aug triad
+
+/**
+ * The chord on a scale degree, built the way producers actually use modes: plain major/minor
+ * chords plus each mode's one "color" chord (Dorian's bright IV, Phrygian's dark ♭II, harmonic
+ * minor's major V). A diminished or augmented chord the mode would accidentally produce is swapped
+ * for the plain major/minor chord on that degree. Moods from the other family (a "sad" minor
+ * progression in a major key) borrow from the parallel key, as the mood name promises.
+ */
+export function diatonicChord(
+  key: number, scale: string, degree: number, ext: ChordExt, family?: "major" | "minor",
+): { root: number; intervals: number[] } {
+  const def = scaleDef(scale);
+  const base = (family ?? def.family) === "major" ? "major" : "minor";
+  if (family && family !== def.family) return stackedChord(key, base, degree, ext);
+  const chord = stackedChord(key, scale, degree, ext);
+  const plain = stackedChord(key, base, degree, ext);
+  return isUnstable(chord) && !isUnstable(plain) ? plain : chord;
+}
+
+/**
+ * Notes that "fit": the scale plus every note of the chords in the progression. Over a borrowed
+ * chord (say F major in A Dorian) its notes sound right even though they're outside the scale.
+ */
+export function fittingPcs(key: number, scale: string, chords: Pick<ChordEvent, "root" | "intervals">[]): Set<number> {
+  const out = new Set(scalePcs(key, scale));
+  for (const c of chords) for (const p of chordPcs(c)) out.add(p);
+  return out;
 }
 
 export const CHORD_QUALITIES: { id: string; label: string; intervals: number[] }[] = [
@@ -182,11 +215,19 @@ export function chordPcs(c: Pick<ChordEvent, "root" | "intervals">): number[] {
   return c.intervals.map((i) => pc(c.root + i));
 }
 
-/** Nearest chord tone to `target`. */
-export function nearestChordTone(c: Pick<ChordEvent, "root" | "intervals">, target: number): number {
+/**
+ * Nearest chord tone to `target`. With `scale` given, chord tones that are also in the scale are
+ * preferred, so a pentatonic melody stays pentatonic even over chords from the full scale.
+ */
+export function nearestChordTone(c: Pick<ChordEvent, "root" | "intervals">, target: number, scale?: { key: number; scale: string }): number {
   let best = target;
   let bestDist = Infinity;
-  for (const p of chordPcs(c)) {
+  let pcs = chordPcs(c);
+  if (scale) {
+    const inside = pcs.filter((p) => scalePcs(scale.key, scale.scale).includes(p));
+    if (inside.length) pcs = inside;
+  }
+  for (const p of pcs) {
     const cand = nearestPitchOfClass(p, target);
     const dist = Math.abs(cand - target);
     if (dist < bestDist) {

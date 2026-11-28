@@ -1,14 +1,15 @@
 import { useRef, useState } from "react";
 import { useStore } from "../store/useStore";
 import { engine } from "../audio/engine";
-import { exportMidi, exportWav, inspireMe, setBars, setKey, setScale } from "../store/actions";
+import { exportMidi, exportWav, inspireMe, setBars, setMood } from "../store/actions";
 import { GENRES } from "../lib/generators/genres";
-import { KEYS, SCALES } from "../lib/theory";
+import { noteNamesFor, SCALES, scaleDef } from "../lib/theory";
 import { Menu, Seg, Select } from "./ui";
 
 export function TopBar() {
   const project = useStore((s) => s.project);
   const playing = useStore((s) => s.playing);
+  const pro = useStore((s) => s.pro);
   const canUndo = useStore((s) => s.past.length > 0);
   const canRedo = useStore((s) => s.future.length > 0);
   const { undo, redo, update, set } = useStore.getState();
@@ -26,16 +27,15 @@ export function TopBar() {
           {playing ? "■" : "▶"}
         </button>
         <Bpm />
-        <label className="field compact" title="Swing: 50% is straight, ~66% is a triplet shuffle">
+        <label className="field compact" title="Swing makes the rhythm bounce. 50% is straight, ~60% feels like lo-fi / hip-hop, 66% is a full shuffle">
           <span>Swing</span>
           <input type="range" min={50} max={75} step={1} value={project.swing} onChange={(e) => update((p) => ({ ...p, swing: Number(e.target.value) }))} />
-          <span className="mono val">{project.swing}%</span>
+          {pro && <span className="mono val">{project.swing}%</span>}
         </label>
       </div>
 
       <div className="group">
-        <Select title="Key" value={project.key} options={KEYS} onChange={setKey} />
-        <Select title="Scale" value={project.scale} options={Object.entries(SCALES).map(([value, s]) => ({ value, label: s.name }))} onChange={setScale} />
+        <MoodPicker />
         <Seg label="Loop length in bars" value={project.bars} onChange={setBars}
           options={[1, 2, 4, 8].map((b) => ({ value: b, label: `${b}`, title: `Loop length: ${b} bar${b > 1 ? "s" : ""}` }))} />
         <span className="unit">bars</span>
@@ -67,7 +67,8 @@ export function TopBar() {
             </>
           )}
         </Menu>
-        <button className="icon-btn" onClick={() => set({ helpOpen: true })} title="Shortcuts & tips (?)" aria-label="Help">?</button>
+        <ModeToggle />
+        <button className="icon-btn" onClick={() => set({ helpOpen: true })} title="How it works & shortcuts (?)" aria-label="Help">?</button>
       </div>
     </header>
   );
@@ -75,6 +76,7 @@ export function TopBar() {
 
 function Bpm() {
   const bpm = useStore((s) => s.project.bpm);
+  const pro = useStore((s) => s.pro);
   const update = useStore.getState().update;
   const taps = useRef<number[]>([]);
   // While typing, the field shows the draft; otherwise it shows the live tempo.
@@ -107,7 +109,60 @@ function Bpm() {
         onWheel={(e) => { e.currentTarget.blur(); commit(bpm + (e.deltaY < 0 ? 1 : -1)); }}
       />
       <span className="unit">BPM</span>
-      <button className="btn small" onClick={tap} title="Tap tempo">Tap</button>
+      {pro && <button className="btn small" onClick={tap} title="Tap tempo: click in time with the beat">Tap</button>}
     </div>
+  );
+}
+
+/** Key + scale as one plain-language "mood" choice. */
+function MoodPicker() {
+  const key = useStore((s) => s.project.key);
+  const scale = useStore((s) => s.project.scale);
+  const genre = useStore((s) => s.project.genre);
+  const pro = useStore((s) => s.pro);
+  const names = noteNamesFor(key, scale);
+  const def = scaleDef(scale);
+  const recommended = GENRES[genre]?.scales ?? [];
+  const ordered = [...recommended, ...Object.keys(SCALES).filter((s) => !recommended.includes(s))];
+  return (
+    <Menu className="mood-menu" label={<><span className="mood-vibe">🎨 {def.vibe}</span><span className="mood-key">{names[key]} {def.name.toLowerCase()}</span></>}>
+      {(close) => (
+        <div className="mood-pop">
+          <p className="menu-title">Mood</p>
+          {ordered.map((id, i) => {
+            const s = SCALES[id];
+            return (
+              <div key={id}>
+                {i === 0 && recommended.length > 0 && <p className="menu-sub">Best for {GENRES[genre]?.name}</p>}
+                {i === recommended.length && recommended.length > 0 && <p className="menu-sub">More moods</p>}
+                <button className={`mood-option ${id === scale ? "on" : ""}`} onClick={() => { setMood(key, id); close(); }}>
+                  <strong>{s.vibe}</strong>
+                  <span>{s.desc}</span>
+                  {pro && <em>{s.name}</em>}
+                </button>
+              </div>
+            );
+          })}
+          <p className="menu-title">Key</p>
+          <div className="key-grid">
+            {names.map((n, k) => (
+              <button key={k} className={`chip small ${k === key ? "on" : ""}`} onClick={() => setMood(k, scale)}>{n}</button>
+            ))}
+          </div>
+          <p className="menu-hint">The key just moves everything higher or lower. Any key works; match it to a sample or a vocalist's range.</p>
+        </div>
+      )}
+    </Menu>
+  );
+}
+
+function ModeToggle() {
+  const pro = useStore((s) => s.pro);
+  return (
+    <label className="pro-switch" title={pro ? "Pro mode: note names, chord theory, every tool. Switch off for the simple view." : "Switch on Pro mode for note names, chord theory and every tool"}>
+      <input type="checkbox" role="switch" checked={pro} onChange={(e) => useStore.getState().set({ pro: e.target.checked })} />
+      <span className="switch-track" aria-hidden><span className="switch-thumb" /></span>
+      Pro
+    </label>
   );
 }
