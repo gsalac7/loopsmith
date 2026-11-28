@@ -37,9 +37,10 @@ class Engine {
       if (!rig || s.project === prev.project) return;
       const p = s.project;
       for (const k of TRACK_KINDS) {
-        if (p.tracks[k].preset !== prev.project.tracks[k].preset) {
-          rig.setPreset(k, p.tracks[k].preset).catch(() => useStore.getState().toast(`Couldn't load the ${p.tracks[k].preset} sound`, "error"));
-        }
+        type Sound = { preset: string; patch?: unknown; drumPatch?: unknown };
+        const now = p.tracks[k] as Sound, before = prev.project.tracks[k] as Sound;
+        const changed = now.preset !== before.preset || now.patch !== before.patch || now.drumPatch !== before.drumPatch;
+        if (changed) rig.setSound(k, p).catch(() => useStore.getState().toast(`Couldn't load the ${now.preset} sound`, "error"));
       }
       rig.applyMix(p);
       if (p.bpm !== prev.project.bpm) Tone.getTransport().bpm.value = p.bpm;

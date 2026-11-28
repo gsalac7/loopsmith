@@ -46,6 +46,7 @@ interface State {
   pro: boolean; // Pro mode shows theory details and advanced controls
   caption: { kind: TrackKind | "all"; text: string } | null; // plain-English "what just happened"
   welcomeOpen: boolean;
+  editorTab: "notes" | "sound";
 
   /**
    * Apply a content change and record it for undo. Calls sharing a `coalesce` key within a second
@@ -92,6 +93,7 @@ export const useStore = create<State>((set, get) => ({
   pro: localStorage.getItem("loopsmith:pro") === "1",
   caption: null,
   welcomeOpen: localStorage.getItem("loopsmith:welcomed") !== "1",
+  editorTab: "notes",
 
   commit: (fn, coalesce) => {
     const before = get().project;

@@ -38,7 +38,7 @@ export function TopBar() {
       <div className="group">
         <MoodPicker />
         <Select className="meter-select" title="Time signature: how beats are grouped in each bar. 4/4 is standard; 3/4 waltz; 6/8 swaying; 5/4 and 7/8 odd meters." value={project.meter}
-          onChange={setMeter} options={Object.values(METERS).map((m) => ({ value: m.id, label: pro ? `${m.id} · ${m.name}` : `${m.id} ${m.name.toLowerCase()}` }))} />
+          onChange={setMeter} options={Object.values(METERS).map((m) => ({ value: m.id, label: pro ? m.id : `${m.id} ${m.name.toLowerCase()}` }))} />
         <Seg label="Loop length in bars" value={project.bars} onChange={setBars}
           options={[1, 2, 4, 8].map((b) => ({ value: b, label: `${b}`, title: `Loop length: ${b} bar${b > 1 ? "s" : ""}` }))} />
         <span className="unit">bars</span>

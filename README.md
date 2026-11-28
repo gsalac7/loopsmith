@@ -47,6 +47,16 @@ It is a ground-up rewrite of my master's project, [SampleMusicTool (Harmonix)](h
 - **Mixer:** volume, mute, solo, reverb and dotted-8th echo sends, swing and humanized playback.
 - **Undo/redo** for everything. A slider drag counts as one step.
 
+**Sound design (all synthesized in code)**
+- **~30 presets** across Bass, Lead, Pad, Keys, Pluck, Bell, plus sampled piano, electric piano, marimba and strings.
+- **Mono or poly for any sound.** Mono plays one note at a time with glide (legato on the keyboard too); poly plays chords.
+- **Two synth engines:** analog (oscillators → resonant filter with its own envelope) and FM (bells, electric pianos, growls).
+- **🎛 Sound tab:** waveform, unison voices and detune, octave, filter type/cutoff/resonance/envelope amount, amp and filter ADSR (with envelope views), LFO to filter, pitch or volume, glide, drive, chorus, volume. Simple mode shows 8 plain macros instead: Brightness, Attack, Length, Width, Grit, Wobble, Glide, Volume.
+- **🎲 New random sound** designs a patch from scratch with musical rules for the track's category.
+- **6 synthesized drum kits** (808, 909, Techno, Lo-fi, Trap Hard, Minimal) plus 4 sample kits, with per-drum Tune, Length and Level and kit-wide Drive and bit-Crush.
+- Knob edits update the playing sound live, presets are level-matched, and edited sounds are saved with your idea.
+- **Time signatures:** 4/4, 3/4, 6/8, 12/8, 5/4 and 7/8. Grooves, basslines and melodies adapt to the beat grouping.
+
 **Play and export**
 - Play live from the computer keyboard (A–K row), a MIDI controller (hot-plug), or the on-screen keyboard. Record into any track while the loop plays.
 - Export MIDI for all tracks or a single track, or a WAV render of the loop.
@@ -100,7 +110,9 @@ src/
     midi.ts            MIDI export/import, drag-to-DAW
     ai/magenta.ts      Lazy-loaded Magenta models and conversions
   audio/
-    rig.ts             Instruments, drum kits, mixer, effects; schedules one step at a time
+    patches.ts         Sound presets as data, random sound design, drum kit recipes
+    voices.ts          Builds Tone.js synths/kits from patches; live parameter updates
+    rig.ts             Tracks' instruments, mixer, effects; schedules one step at a time
     engine.ts          Live transport, reads the current project every 16th note
     render.ts          Offline WAV rendering using the same rig, so exports match playback
     input.ts           MIDI controllers and computer keyboard
@@ -118,4 +130,4 @@ Design choices:
 
 - [Tone.js](https://tonejs.github.io/) for audio, [@tonejs/midi](https://github.com/Tonejs/Midi) for MIDI files
 - [Magenta.js](https://magenta.tensorflow.org/) models by Google (MusicVAE, MusicRNN, ImprovRNN)
-- Drum kits and instrument samples carried over from the original Harmonix project
+- Sampled instruments and 4 sample drum kits carried over from the original Harmonix project; all synths and synth kits are generated in code

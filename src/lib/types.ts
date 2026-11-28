@@ -1,6 +1,7 @@
 // Core data model. Time is measured in 16th-note steps (16 per bar, 4/4).
 
 import { stepsPerBar } from "./meter";
+import type { DrumPatch, SynthPatch } from "../audio/patches";
 
 /** Steps per bar in 4/4. Other meters: see meter.ts (stepsPerBar). */
 export const STEPS_PER_BAR = 16;
@@ -85,10 +86,11 @@ export interface TrackBase {
   seed: number; // last generation seed, so chord edits can re-fit with the same idea
 }
 
-export interface DrumTrack extends TrackBase { hits: DrumHit[]; settings: DrumSettings }
-export interface BassTrack extends TrackBase { notes: Note[]; settings: BassSettings }
-export interface MelodyTrack extends TrackBase { notes: Note[]; settings: MelodySettings }
-export interface ChordTrack extends TrackBase { notes: Note[]; settings: ChordSettings }
+/** `preset` picks a sound; an edited sound is stored as a patch and overrides the preset. */
+export interface DrumTrack extends TrackBase { hits: DrumHit[]; settings: DrumSettings; drumPatch?: DrumPatch }
+export interface BassTrack extends TrackBase { notes: Note[]; settings: BassSettings; patch?: SynthPatch }
+export interface MelodyTrack extends TrackBase { notes: Note[]; settings: MelodySettings; patch?: SynthPatch }
+export interface ChordTrack extends TrackBase { notes: Note[]; settings: ChordSettings; patch?: SynthPatch }
 
 export interface Tracks {
   drums: DrumTrack;

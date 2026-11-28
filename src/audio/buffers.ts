@@ -1,7 +1,8 @@
 // Loads and caches sample buffers. AudioBuffers are context-independent, so the same
 // buffers serve both live playback and offline WAV rendering.
 import * as Tone from "tone";
-import { KIT_FILES } from "./presets";
+/** One file per drum lane, in lane order. */
+const KIT_FILES = ["kick", "snare", "clap", "hihat-closed", "hihat-open", "ride", "tom-low", "tom-mid", "tom-high"];
 
 const BASE = `${import.meta.env.BASE_URL}samples`;
 const cache = new Map<string, Promise<Tone.ToneAudioBuffer>>();

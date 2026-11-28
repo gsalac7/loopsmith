@@ -3,258 +3,19 @@
 import * as Tone from "tone";
 import type { DrumHit, Note, Project, TrackKind } from "../lib/types";
 import { TRACK_KINDS, totalSteps } from "../lib/types";
-import { LANE } from "../lib/generators/drums";
 import { loadInstrument, loadKit } from "./buffers";
-import { SAMPLED } from "./presets";
+import { DRUM_KITS, kitPatch, presetPatch, structureKey, type DrumPatch, type SynthPatch } from "./patches";
+import { buildSampleKit, buildSynthKit, buildSynthVoice, type DrumVoice, type MelodicVoice } from "./voices";
 
-const midiToFreq = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
-const velGain = (vel: number) => Math.pow(Math.max(1, vel) / 127, 1.4);
+type NoteKind = Exclude<TrackKind, "drums">;
 
-// ─── Voices ─────────────────────────────────────────────────────────────────
-
-interface MelodicVoice {
-  output: Tone.ToneAudioNode;
-  play(pitch: number, time: number, dur: number, vel: number, slide?: boolean, hold?: boolean): void;
-  noteOn(pitch: number, vel: number, time: number): void;
-  noteOff(pitch: number, time: number): void;
-  releaseAll(time: number): void;
-  dispose(): void;
+/** The sound a track is using: its edited patch, or its preset's patch. */
+export function trackPatch(p: Project, kind: NoteKind): SynthPatch {
+  return p.tracks[kind].patch ?? presetPatch(p.tracks[kind].preset);
 }
 
-interface DrumVoice {
-  output: Tone.ToneAudioNode;
-  hit(lane: number, time: number, vel: number): void;
-  dispose(): void;
-}
-
-function monoVoice(synth: Tone.MonoSynth, fx: Tone.ToneAudioNode[], volumeDb: number): MelodicVoice {
-  const out = new Tone.Gain(Tone.dbToGain(volumeDb));
-  synth.chain(...fx, out);
-  let held: number | null = null;
-  return {
-    output: out,
-    play(pitch, time, dur, vel, slide, hold) {
-      const f = midiToFreq(pitch);
-      if (slide) {
-        synth.portamento = Math.min(0.09, dur * 0.4);
-        synth.setNote(f, time);
-      } else {
-        synth.portamento = 0;
-        synth.triggerAttack(f, time, velGain(vel));
-      }
-      if (!hold) synth.triggerRelease(time + dur);
-    },
-    noteOn(pitch, vel, time) {
-      synth.portamento = 0;
-      synth.triggerAttack(midiToFreq(pitch), time, velGain(vel));
-      held = pitch;
-    },
-    noteOff(pitch, time) {
-      if (held === pitch) synth.triggerRelease(time);
-    },
-    releaseAll(time) {
-      synth.triggerRelease(time);
-    },
-    dispose() {
-      synth.dispose();
-      fx.forEach((f) => f.dispose());
-      out.dispose();
-    },
-  };
-}
-
-function polyVoice(synth: Tone.PolySynth | Tone.Sampler, fx: Tone.ToneAudioNode[], volumeDb: number): MelodicVoice {
-  const out = new Tone.Gain(Tone.dbToGain(volumeDb));
-  synth.chain(...fx, out);
-  return {
-    output: out,
-    play(pitch, time, dur, vel) {
-      synth.triggerAttackRelease(midiToFreq(pitch), dur, time, velGain(vel));
-    },
-    noteOn(pitch, vel, time) {
-      synth.triggerAttack(midiToFreq(pitch), time, velGain(vel));
-    },
-    noteOff(pitch, time) {
-      synth.triggerRelease(midiToFreq(pitch), time);
-    },
-    releaseAll(time) {
-      synth.releaseAll(time);
-    },
-    dispose() {
-      synth.dispose();
-      fx.forEach((f) => f.dispose());
-      out.dispose();
-    },
-  };
-}
-
-function createBass(preset: string): MelodicVoice {
-  switch (preset) {
-    case "808": {
-      // MembraneSynth can't glide, so the 808 is a sine MonoSynth (portamento) driven into distortion.
-      const s = new Tone.MonoSynth({
-        oscillator: { type: "sine" },
-        filter: { type: "lowpass", Q: 0, rolloff: -12 },
-        envelope: { attack: 0.002, decay: 1.6, sustain: 0.55, release: 0.3 },
-        filterEnvelope: { attack: 0.001, decay: 0.1, sustain: 1, release: 0.3, baseFrequency: 2400, octaves: 0 },
-      });
-      return monoVoice(s, [new Tone.Distortion({ distortion: 0.35, wet: 0.45 }), new Tone.Filter(1800, "lowpass")], -4);
-    }
-    case "acid": {
-      const s = new Tone.MonoSynth({
-        oscillator: { type: "sawtooth" },
-        filter: { Q: 8, type: "lowpass", rolloff: -24 },
-        envelope: { attack: 0.003, decay: 0.25, sustain: 0.45, release: 0.08 },
-        filterEnvelope: { attack: 0.002, decay: 0.22, sustain: 0.12, release: 0.1, baseFrequency: 160, octaves: 4.4 },
-      });
-      return monoVoice(s, [new Tone.Distortion({ distortion: 0.2, wet: 0.3 })], -9);
-    }
-    case "reese": {
-      const s = new Tone.MonoSynth({
-        oscillator: { type: "fatsawtooth", count: 3, spread: 30 },
-        filter: { Q: 2, type: "lowpass", rolloff: -24 },
-        envelope: { attack: 0.01, decay: 0.3, sustain: 0.9, release: 0.25 },
-        filterEnvelope: { attack: 0.05, decay: 0.5, sustain: 0.55, release: 0.3, baseFrequency: 220, octaves: 2 },
-      });
-      return monoVoice(s, [], -11);
-    }
-    case "pluckBass": {
-      const s = new Tone.MonoSynth({
-        oscillator: { type: "square" },
-        filter: { Q: 3, type: "lowpass" },
-        envelope: { attack: 0.002, decay: 0.2, sustain: 0.25, release: 0.08 },
-        filterEnvelope: { attack: 0.001, decay: 0.16, sustain: 0.1, release: 0.1, baseFrequency: 180, octaves: 3.2 },
-      });
-      return monoVoice(s, [], -10);
-    }
-    default: {
-      const s = new Tone.MonoSynth({
-        oscillator: { type: "triangle" },
-        filter: { Q: 1, type: "lowpass" },
-        envelope: { attack: 0.006, decay: 0.3, sustain: 0.85, release: 0.12 },
-        filterEnvelope: { attack: 0.001, decay: 0.1, sustain: 1, release: 0.1, baseFrequency: 400, octaves: 1 },
-      });
-      return monoVoice(s, [], -4);
-    }
-  }
-}
-
-function createPoly(preset: string, urls?: Record<number, Tone.ToneAudioBuffer>): MelodicVoice {
-  if (urls) {
-    const sampler = new Tone.Sampler({ urls, release: preset === "strings" ? 1.2 : 0.8 });
-    const vol = { piano: -4, keys: -3, marimba: -2, strings: -6 }[preset] ?? -4;
-    return polyVoice(sampler, [], vol);
-  }
-  switch (preset) {
-    case "bell":
-      return polyVoice(new Tone.PolySynth(Tone.FMSynth, {
-        harmonicity: 3.01, modulationIndex: 10, oscillator: { type: "sine" },
-        envelope: { attack: 0.001, decay: 1.4, sustain: 0, release: 1.4 },
-        modulation: { type: "sine" }, modulationEnvelope: { attack: 0.002, decay: 0.5, sustain: 0, release: 0.5 },
-      }), [], -12);
-    case "pluck":
-      return polyVoice(new Tone.PolySynth(Tone.Synth, {
-        oscillator: { type: "fatsawtooth", count: 2, spread: 14 },
-        envelope: { attack: 0.002, decay: 0.32, sustain: 0, release: 0.25 },
-      }), [new Tone.Filter(2600, "lowpass")], -12);
-    case "saw":
-      return polyVoice(new Tone.PolySynth(Tone.Synth, {
-        oscillator: { type: "fatsawtooth", count: 3, spread: 22 },
-        envelope: { attack: 0.01, decay: 0.2, sustain: 0.6, release: 0.3 },
-      }), [new Tone.Filter(3400, "lowpass")], -16);
-    case "square":
-      return polyVoice(new Tone.PolySynth(Tone.Synth, {
-        oscillator: { type: "square" },
-        envelope: { attack: 0.002, decay: 0.12, sustain: 0.45, release: 0.1 },
-      }), [new Tone.Filter(4000, "lowpass")], -17);
-    case "stab":
-      return polyVoice(new Tone.PolySynth(Tone.Synth, {
-        oscillator: { type: "fatsquare", count: 2, spread: 16 },
-        envelope: { attack: 0.003, decay: 0.18, sustain: 0.08, release: 0.15 },
-      }), [new Tone.Filter(2200, "lowpass")], -17);
-    case "pad":
-    default:
-      return polyVoice(new Tone.PolySynth(Tone.Synth, {
-        oscillator: { type: "fatsawtooth", count: 3, spread: 36 },
-        envelope: { attack: 0.3, decay: 0.6, sustain: 0.7, release: 1.2 },
-      }), [new Tone.Filter(1300, "lowpass")], -19);
-  }
-}
-
-function createSampleKit(buffers: Tone.ToneAudioBuffer[], context: Tone.BaseContext): DrumVoice {
-  const out = new Tone.Gain(Tone.dbToGain(-2));
-  let openHat: Tone.ToneBufferSource | null = null;
-  return {
-    output: out,
-    hit(lane, time, vel) {
-      const buf = buffers[lane];
-      if (!buf) return;
-      if (lane === LANE.hihat && openHat) {
-        try { openHat.stop(time); } catch { /* already stopped */ }
-      }
-      const src = new Tone.ToneBufferSource({ url: buf, context, fadeOut: 0.005 }).connect(out);
-      src.onended = () => src.dispose();
-      src.start(time, 0, undefined, velGain(vel));
-      if (lane === LANE.openhat) openHat = src;
-    },
-    dispose() {
-      out.dispose();
-    },
-  };
-}
-
-function createSynthKit(): DrumVoice {
-  const out = new Tone.Gain(Tone.dbToGain(-3));
-  const kick = new Tone.MembraneSynth({ pitchDecay: 0.05, octaves: 6, envelope: { attack: 0.001, decay: 0.5, sustain: 0, release: 0.1 } }).connect(out);
-  const snareNoise = new Tone.NoiseSynth({ noise: { type: "white" }, envelope: { attack: 0.001, decay: 0.17, sustain: 0 } });
-  const snareHp = new Tone.Filter(1600, "highpass").connect(out);
-  snareNoise.connect(snareHp);
-  snareNoise.volume.value = -8;
-  const snareBody = new Tone.MembraneSynth({ pitchDecay: 0.02, octaves: 2, envelope: { attack: 0.001, decay: 0.12, sustain: 0 } }).connect(out);
-  snareBody.volume.value = -10;
-  const clap = new Tone.NoiseSynth({ noise: { type: "pink" }, envelope: { attack: 0.001, decay: 0.14, sustain: 0 } });
-  clap.connect(new Tone.Filter({ frequency: 1300, type: "bandpass", Q: 1.2 }).connect(out));
-  const metal = (decay: number, freq: number, vol: number) => {
-    const m = new Tone.MetalSynth({ envelope: { attack: 0.001, decay, release: 0.02 }, harmonicity: 5.1, modulationIndex: 32, resonance: 5000, octaves: 1.5 });
-    m.frequency.value = freq;
-    m.volume.value = vol;
-    m.connect(out);
-    return m;
-  };
-  const hat = metal(0.045, 300, -22);
-  const open = metal(0.32, 300, -24);
-  const ride = metal(1.1, 360, -30);
-  const tom = () => new Tone.MembraneSynth({ pitchDecay: 0.08, octaves: 2, envelope: { attack: 0.001, decay: 0.4, sustain: 0 } }).connect(out);
-  const toms = [tom(), tom(), tom()];
-  const tomNotes = [43, 47, 52];
-  const all: Tone.ToneAudioNode[] = [kick, snareNoise, snareHp, snareBody, clap, hat, open, ride, ...toms];
-  return {
-    output: out,
-    hit(lane, time, vel) {
-      const v = velGain(vel);
-      switch (lane) {
-        case LANE.kick: kick.triggerAttackRelease(midiToFreq(29), 0.4, time, v); break;
-        case LANE.snare: snareNoise.triggerAttackRelease(0.15, time, v); snareBody.triggerAttackRelease(midiToFreq(50), 0.1, time, v); break;
-        case LANE.clap:
-          // A clap is a few noise bursts a few ms apart.
-          clap.triggerAttackRelease(0.02, time, v * 0.7);
-          clap.triggerAttackRelease(0.02, time + 0.011, v * 0.8);
-          clap.triggerAttackRelease(0.12, time + 0.022, v);
-          break;
-        case LANE.hihat: open.triggerRelease(time); hat.triggerAttackRelease(0.04, time, v); break;
-        case LANE.openhat: open.triggerAttackRelease(0.3, time, v); break;
-        case LANE.ride: ride.triggerAttackRelease(0.8, time, v); break;
-        default: {
-          const i = lane - LANE.tomLow;
-          toms[i]?.triggerAttackRelease(midiToFreq(tomNotes[i]), 0.3, time, v);
-        }
-      }
-    },
-    dispose() {
-      all.forEach((n) => n.dispose());
-      out.dispose();
-    },
-  };
+export function trackDrumPatch(p: Project): DrumPatch {
+  return p.tracks.drums.drumPatch ?? kitPatch(p.tracks.drums.preset);
 }
 
 // ─── Playback plans (cached per notes array) ────────────────────────────────
@@ -329,8 +90,7 @@ export class Rig {
   private readonly delay: Tone.FeedbackDelay;
   private readonly fx: Tone.ToneAudioNode[];
   private voices: Partial<{ drums: DrumVoice; bass: MelodicVoice; melody: MelodicVoice; chords: MelodicVoice }> = {};
-  private presets: Partial<Record<TrackKind, string>> = {};
-  private loading = new Map<TrackKind, Promise<void>>();
+  private wanted: Partial<Record<TrackKind, string>> = {}; // latest requested sound, so stale loads are dropped
   private lastDrumTime = new Map<number, number>();
 
   private constructor() {
@@ -361,42 +121,69 @@ export class Rig {
   static async create(p: Project): Promise<Rig> {
     const rig = new Rig();
     await rig.reverb.ready;
-    await Promise.all(TRACK_KINDS.map((k) => rig.setPreset(k, p.tracks[k].preset)));
+    await Promise.all(TRACK_KINDS.map((k) => rig.setSound(k, p)));
     rig.applyMix(p);
     return rig;
   }
 
-  /** Swap a track's sound. Safe to call repeatedly; the last call wins. */
-  setPreset(kind: TrackKind, preset: string): Promise<void> {
-    if (this.presets[kind] === preset && this.voices[kind]) return this.loading.get(kind) ?? Promise.resolve();
-    this.presets[kind] = preset;
-    const job = (async () => {
-      // Load samples first, then build nodes synchronously inside this rig's context, so a
-      // concurrent offline render can never pick up the wrong context mid-await.
-      const kit = kind === "drums" && preset !== "synth808" ? await loadKit(preset) : undefined;
-      const urls = (kind === "melody" || kind === "chords") && SAMPLED.includes(preset) ? await loadInstrument(preset) : undefined;
-      if (this.presets[kind] !== preset) return; // superseded while loading
-      const prevContext = Tone.getContext();
-      Tone.setContext(this.context);
-      let voice: DrumVoice | MelodicVoice;
-      try {
-        if (kind === "drums") voice = kit ? createSampleKit(kit, this.context) : createSynthKit();
-        else if (kind === "bass") voice = createBass(preset);
-        else voice = createPoly(preset, urls);
-      } finally {
-        Tone.setContext(prevContext);
-      }
-      if (this.presets[kind] !== preset) { voice.dispose(); return; } // superseded while loading
-      voice.output.connect(this.strips[kind].input);
-      const old = this.voices[kind];
-      (this.voices as Record<string, unknown>)[kind] = voice;
-      if (old) {
-        if ("releaseAll" in old) old.releaseAll(this.context.currentTime);
-        setTimeout(() => old.dispose(), 1500);
-      }
-    })();
-    this.loading.set(kind, job);
-    return job;
+  /**
+   * Make a track sound like its patch. Knob-level changes update the existing instrument in place
+   * (no clicks, no reload); structural changes (engine, waveform, mono/poly, kit) build a new one.
+   */
+  setSound(kind: TrackKind, p: Project): Promise<void> {
+    if (kind === "drums") return this.setDrums(trackDrumPatch(p));
+    return this.setSynth(kind, trackPatch(p, kind));
+  }
+
+  private async setSynth(kind: NoteKind, patch: SynthPatch): Promise<void> {
+    const key = structureKey(patch);
+    const current = this.voices[kind];
+    if (current && current.key === key && this.wanted[kind] === key) {
+      current.update(patch);
+      return;
+    }
+    this.wanted[kind] = key;
+    // Load samples first, then build nodes synchronously in this rig's context, so a concurrent
+    // offline render can never pick up the wrong context mid-await.
+    const urls = patch.engine === "sampler" && patch.sample ? await loadInstrument(patch.sample) : undefined;
+    if (this.wanted[kind] !== key) return; // superseded while loading
+    const voice = this.inContext(() => buildSynthVoice(patch, urls));
+    this.swap(kind, voice);
+  }
+
+  private async setDrums(patch: DrumPatch): Promise<void> {
+    const def = DRUM_KITS[patch.kit] ?? DRUM_KITS.synth808;
+    const key = `${def.synth ? "synth" : "samples"}:${patch.kit}`;
+    const current = this.voices.drums;
+    if (current && current.key === key && this.wanted.drums === key) {
+      current.update(patch);
+      return;
+    }
+    this.wanted.drums = key;
+    const buffers = def.synth ? undefined : await loadKit(patch.kit);
+    if (this.wanted.drums !== key) return;
+    const voice = this.inContext(() => (buffers ? buildSampleKit(patch, buffers, this.context) : buildSynthKit(patch)));
+    this.swap("drums", voice);
+  }
+
+  private inContext<T>(build: () => T): T {
+    const prev = Tone.getContext();
+    Tone.setContext(this.context);
+    try {
+      return build();
+    } finally {
+      Tone.setContext(prev);
+    }
+  }
+
+  private swap(kind: TrackKind, voice: DrumVoice | MelodicVoice) {
+    voice.output.connect(this.strips[kind].input);
+    const old = this.voices[kind];
+    (this.voices as Record<string, unknown>)[kind] = voice;
+    if (old) {
+      if ("releaseAll" in old) old.releaseAll(this.context.currentTime);
+      setTimeout(() => old.dispose(), 1500);
+    }
   }
 
   applyMix(p: Project) {
@@ -441,15 +228,13 @@ export class Rig {
       }
     }
 
-    const melodic: [TrackKind, Map<number, PlanEvent[]>][] = [
-      ["bass", monoPlan(p.tracks.bass.notes)],
-      ["melody", polyPlan(p.tracks.melody.notes)],
-      ["chords", polyPlan(p.tracks.chords.notes)],
-    ];
-    for (const [kind, plan] of melodic) {
-      const voice = this.voices[kind] as MelodicVoice | undefined;
-      const events = plan.get(step);
-      if (!voice || !events) continue;
+    for (const kind of ["bass", "melody", "chords"] as const) {
+      const voice = this.voices[kind];
+      if (!voice) continue;
+      // Mono sounds play one note at a time (with glides); poly sounds play chords.
+      const notes = p.tracks[kind].notes;
+      const events = (voice.mono ? monoPlan(notes) : polyPlan(notes)).get(step);
+      if (!events) continue;
       const t = t0 + jitter();
       for (const e of events) {
         voice.play(e.pitch, t, Math.max(0.03, e.dur * sec * (e.hold ? 1 : 0.96)), humanVel(e.vel), e.slide, e.hold);

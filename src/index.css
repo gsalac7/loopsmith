@@ -456,3 +456,39 @@ input[type="range"] { accent-color: var(--c, var(--accent)); height: 18px; curso
 .link-btn.center { align-self: center; font-size: 12px; }
 
 .topbar select.meter-select { max-width: 122px; }
+
+/* ─── Sound editor ───────────────────────────────────────────────────────── */
+.tabs { display: inline-flex; gap: 2px; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: var(--radius-sm); padding: 2px; }
+.tabs button { border: 0; background: transparent; color: var(--muted); height: 28px; padding: 0 12px; border-radius: 4px; font-size: 12px; font-weight: 600; }
+.tabs button.on { background: var(--raised); color: var(--text); box-shadow: inset 0 -2px 0 var(--c); }
+.edited-dot { color: var(--c); font-size: 12px; flex: none; }
+.sound-editor { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.sound-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sound-head select { min-width: 160px; }
+.tag.edited { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.synth-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.synth-panel {
+  background: linear-gradient(180deg, var(--panel-2), var(--panel)); border: 1px solid var(--line-2); border-radius: var(--radius);
+  padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px;
+}
+.synth-panel.wide { grid-column: 1 / -1; }
+.synth-panel h3 { font-size: 10px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--c); }
+.knob-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: flex-end; }
+.knob { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 52px; }
+.knob svg { cursor: ns-resize; touch-action: none; }
+.knob svg:focus-visible { outline: 2px solid var(--accent); border-radius: 50%; }
+.knob-track { fill: none; stroke: var(--line-2); stroke-width: 4; stroke-linecap: round; }
+.knob-value { fill: none; stroke: var(--c); stroke-width: 4; stroke-linecap: round; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--c) 60%, transparent)); }
+.knob-cap { fill: #2a2e3a; stroke: #3a3f4e; }
+.knob-pointer { stroke: var(--text); stroke-width: 2; stroke-linecap: round; }
+.knob-label { font-size: 10.5px; color: var(--muted); }
+.knob-readout { font-size: 9.5px; color: var(--text); }
+.wave-pick { width: 100%; }
+.wave-pick .seg button { font-size: 15px; min-width: 36px; }
+.env-view { width: 100%; height: 40px; background: #0b0c10; border-radius: 6px; }
+.env-view polyline { fill: color-mix(in srgb, var(--c) 18%, transparent); stroke: var(--c); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.drum-strips { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.drum-strip { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 2px; padding: 8px 6px; border: 1px solid var(--line); border-radius: 8px; background: #0b0c10; }
+.drum-strip .knob { min-width: 0; }
+.lane-hit { grid-column: 1 / -1; border: 0; background: color-mix(in srgb, var(--drums) 14%, transparent); color: var(--text); border-radius: 5px; padding: 4px; font-size: 11px; font-weight: 600; margin-bottom: 4px; }
+.lane-hit:hover { background: color-mix(in srgb, var(--drums) 30%, transparent); }

@@ -13,6 +13,7 @@ import { downloadBytes, midiFileName, parseMidi, projectToMidi } from "../lib/mi
 import type { ModelId } from "../lib/ai/magenta";
 import { getProject, useStore } from "./useStore";
 import { engine } from "../audio/engine";
+import { clonePatch, kitPatch, presetPatch, randomDrumPatch, randomPatch, SYNTH_PRESETS, type DrumPatch, type PresetCategory, type SynthPatch } from "../audio/patches";
 import { describeLoop, describeTrack, keyText } from "../lib/describe";
 
 const st = () => useStore.getState();
@@ -478,3 +479,46 @@ export async function importMidiFile(file: File, kind: TrackKind) {
     st().toast("Couldn't read that MIDI file.", "error");
   }
 }
+
+// ─── Sound design ───────────────────────────────────────────────────────────
+
+type NoteKind = Exclude<TrackKind, "drums">;
+
+/** Pick a preset (clears any edits to the previous sound). */
+export function choosePreset(kind: TrackKind, id: string) {
+  st().commit((p) => ({
+    ...p,
+    tracks: { ...p.tracks, [kind]: { ...p.tracks[kind], preset: id, ...(kind === "drums" ? { drumPatch: undefined } : { patch: undefined }) } },
+  }));
+}
+
+/** Edit a synth patch. A knob drag becomes one undo step. */
+export function editPatch(kind: NoteKind, param: string, fn: (patch: SynthPatch) => SynthPatch) {
+  st().commit((p) => {
+    const current = p.tracks[kind].patch ?? presetPatch(p.tracks[kind].preset);
+    return { ...p, tracks: { ...p.tracks, [kind]: { ...p.tracks[kind], patch: fn(clonePatch(current)) } } };
+  }, `patch:${kind}:${param}`);
+}
+
+export function editDrumPatch(param: string, fn: (patch: DrumPatch) => DrumPatch) {
+  st().commit((p) => {
+    const d = p.tracks.drums;
+    const current = d.drumPatch ?? kitPatch(d.preset);
+    return { ...p, tracks: { ...p.tracks, drums: { ...d, drumPatch: fn(JSON.parse(JSON.stringify(current))) } } };
+  }, `drumpatch:${param}`);
+}
+
+/** Design a brand-new sound in code for this track's category. */
+export function randomSound(kind: TrackKind, category?: Exclude<PresetCategory, "Sampled">) {
+  const rng = createRng(newSeed());
+  if (kind === "drums") {
+    editDrumPatch(`random-${Date.now()}`, (d) => randomDrumPatch(d, rng));
+  } else {
+    const cat = category ?? (kind === "bass" ? "Bass" : kind === "chords" ? rng.pick(["Pad", "Keys", "Pluck"] as const) : rng.pick(["Lead", "Pluck", "Bell", "Keys"] as const));
+    editPatch(kind, `random-${Date.now()}`, () => randomPatch(cat, rng));
+  }
+  engine.audition(kind, kind === "drums" ? 0 : kind === "bass" ? 36 : 60, 110, 6);
+  st().set({ caption: { kind, text: kind === "drums" ? "🎲 New kit character: retuned drums, new lengths and grit." : `🎲 A brand-new ${kind === "bass" ? "bass" : "synth"} sound, designed in code. Tweak the knobs or roll again.` } });
+}
+
+export const presetName = (id: string) => SYNTH_PRESETS[id]?.name ?? id;

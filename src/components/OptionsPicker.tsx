@@ -72,6 +72,11 @@ function tags(c: Candidate, all: Candidate[]): string[] {
     .sort((a, b) => b[1] - a[1])
     .map(([t]) => t);
   for (const t of standouts) if (!out.includes(t)) out.push(t);
+  // Always say something: fall back to the option's single strongest quality.
+  if (out.length === 0) {
+    const best = Object.entries(c.score.metrics).filter(([k]) => TAGS[k]).sort((a, b) => b[1] - a[1])[0];
+    if (best) out.push(TAGS[best[0]]);
+  }
   return out.slice(0, 2);
 }
 

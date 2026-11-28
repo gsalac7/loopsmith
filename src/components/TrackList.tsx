@@ -2,14 +2,38 @@ import type { TrackKind } from "../lib/types";
 import { TRACK_KINDS } from "../lib/types";
 import { stepsPerBar } from "../lib/meter";
 import { useStore } from "../store/useStore";
-import { patchTrack } from "../store/actions";
-import { BASS_PRESETS, DRUM_KITS, POLY_PRESETS } from "../audio/presets";
+import { choosePreset, patchTrack } from "../store/actions";
+import { DRUM_KITS, PRESET_CATEGORIES, SYNTH_PRESETS } from "../audio/patches";
 import { midiFileName, projectToMidi, setDragMidi } from "../lib/midi";
 import { TRACK_META } from "../lib/trackMeta";
 import { MiniPreview } from "./MiniPreview";
 
 
-const presetsFor = (k: TrackKind) => (k === "drums" ? DRUM_KITS : k === "bass" ? BASS_PRESETS : POLY_PRESETS);
+/** Sound choices grouped like a synth's preset browser; each track lists its natural category first. */
+export function SoundOptions({ kind }: { kind: TrackKind }) {
+  if (kind === "drums") {
+    const synth = Object.entries(DRUM_KITS).filter(([, k]) => k.synth);
+    const samples = Object.entries(DRUM_KITS).filter(([, k]) => !k.synth);
+    return (
+      <>
+        <optgroup label="Synthesized kits">{synth.map(([id, k]) => <option key={id} value={id}>{k.name.replace(" (synth)", "")}</option>)}</optgroup>
+        <optgroup label="Sample kits">{samples.map(([id, k]) => <option key={id} value={id}>{k.name.replace(" (samples)", "")}</option>)}</optgroup>
+      </>
+    );
+  }
+  const first = kind === "bass" ? ["Bass"] : kind === "chords" ? ["Pad", "Keys"] : ["Lead", "Pluck", "Bell"];
+  const order = [...first, ...PRESET_CATEGORIES.filter((c) => !first.includes(c))];
+  return (
+    <>
+      {order.map((cat) => (
+        <optgroup key={cat} label={cat}>
+          {Object.values(SYNTH_PRESETS).filter((x) => x.category === cat).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+        </optgroup>
+      ))}
+    </>
+  );
+}
+
 
 export function TrackList() {
   return (
@@ -27,7 +51,7 @@ function TrackRow({ kind }: { kind: TrackKind }) {
   const pro = useStore((s) => s.pro);
   const select = () => useStore.getState().set({ selected: kind });
   const meta = TRACK_META[kind];
-  const presets = presetsFor(kind);
+  const edited = "patch" in track ? !!track.patch : "drumPatch" in track ? !!track.drumPatch : false;
 
   return (
     <div className={`track ${kind} ${selected ? "selected" : ""}`} onClick={select}>
@@ -57,9 +81,10 @@ function TrackRow({ kind }: { kind: TrackKind }) {
           onChange={(e) => patchTrack(kind, { volume: Number(e.target.value) })} />
       </div>
       <div className="track-controls" onClick={(e) => e.stopPropagation()}>
-        <select value={track.preset} aria-label={`${meta.name} sound`} onChange={(e) => patchTrack(kind, { preset: e.target.value })}>
-          {Object.entries(presets).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        <select value={track.preset} aria-label={`${meta.name} sound`} title={edited ? "Edited sound. Pick a preset to start over, or open the Sound tab." : "Sound"} onChange={(e) => choosePreset(kind, e.target.value)}>
+          <SoundOptions kind={kind} />
         </select>
+        {edited && <span className="edited-dot" title="This sound has been edited">✎</span>}
       </div>
       {selected && pro && <div className="track-controls sends" onClick={(e) => e.stopPropagation()}>
         <label title="Reverb: makes it sound like it's in a room or hall">Reverb<input type="range" min={0} max={1} step={0.01} value={track.reverb} onChange={(e) => patchTrack(kind, { reverb: Number(e.target.value) })} /></label>
