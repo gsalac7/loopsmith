@@ -1,0 +1,102 @@
+# Loopsmith
+
+An idea generator for music producers. Loopsmith writes basslines, melodies, chord progressions and drum grooves that fit together, lets you shape them by hand, and gets them into your DAW as MIDI or audio.
+
+It is a ground-up rewrite of my master's project, [SampleMusicTool (Harmonix)](https://github.com/gsalac7/SampleMusicTool).
+
+## Features
+
+**Generate**
+- **Inspire me.** Pick a genre (Trap, UK Drill, Lo-fi, Boom Bap, House, Techno, Drum & Bass, Afrobeats, Reggaeton, Synthwave, R&B, Pop) to get a full loop: tempo, key, sounds, chords, drums, bass and melody.
+- **Lock tracks** you like. Inspire and regenerate leave locked tracks alone.
+- **Chords drive everything.** The progression comes from a mood (Pop Anthem, Dark Trap, Lo-fi ii–v–i…), and the bass and melody generators follow it. Strong beats land on chord tones.
+- **Drums:** 12 genre grooves with complexity, bar-to-bar variation, end-of-loop fills and trap hi-hat rolls.
+- **Bass:** 808 glides, lock-to-kick, acid 303, walking, funk, house offbeat, dembow, octave pulse, root notes.
+- **Melody:** catchy hooks (call-and-response motifs), flowing leads, arpeggios, syncopated plucks, counter-melodies.
+- **Every generation has a seed.** Moving a slider re-shapes the same idea instead of replacing it.
+- **Optional AI (Google Magenta)**, downloaded only when you first use it:
+  - AI groove, and "similar" grooves that keep your groove's character
+  - AI melody and "similar" melodies, moved into your key with their shape preserved
+  - AI improvisation over your exact chord progression
+  - AI continuation of the melody you started
+  - AI trio: melody, bass and drums written together
+
+**Shape**
+- **Drum grid:** paint with drag, accents with Shift, ghost notes with Alt, rolls with right-click.
+- **Piano roll:** draw, move and resize notes. Scale lock hides out-of-key notes, chord tones are highlighted, and right-click on a bass note adds an 808 glide.
+- **Chord strip:** click any chord to swap it (diatonic choices, flavors, roots), then re-fit bass and melody to the new chords.
+- **Tools:** variation, humanize, transpose by scale step or octave, reverse, invert, double or half time, shift, fit to scale, copy bar 1.
+- **Key, scale and loop length are non-destructive.** Changing the key transposes everything, changing the scale keeps each chord's scale degree, and a longer loop repeats the existing content.
+- **Mixer:** volume, mute, solo, reverb and dotted-8th echo sends, swing and humanized playback.
+- **Undo/redo** for everything. A slider drag counts as one step.
+
+**Play and export**
+- Play live from the computer keyboard (A–K row), a MIDI controller (hot-plug), or the on-screen keyboard. Record into any track while the loop plays.
+- Export MIDI for all tracks or a single track, or a WAV render of the loop.
+- **Drag a track's ⠿ MIDI handle** straight onto your desktop or into your DAW (Chrome/Edge).
+- **Idea bank:** save and reload ideas. Your current work autosaves.
+
+## Quick start
+
+```sh
+npm install
+npm run dev        # http://localhost:5173
+```
+
+Other scripts:
+
+```sh
+npm test           # unit tests for theory, generators, transforms and MIDI
+npm run lint       # oxlint
+npm run check      # types + lint + tests
+npm run build      # production build in dist/ (static, host anywhere)
+```
+
+Use a Chromium-based browser for MIDI input and drag-to-DAW. Everything else works in any modern browser.
+
+## Keyboard shortcuts
+
+| Key | Action |
+| --- | --- |
+| Space | Play / stop |
+| Enter | Generate the selected track |
+| V | Variation |
+| I | Inspire me |
+| 1–4 | Select drums / bass / melody / chords |
+| M | Mute selected track |
+| R | Record |
+| A W S E D F T G Y H U J K O L P | Play notes |
+| Z / X | Octave down / up |
+| ⌘Z / ⇧⌘Z | Undo / redo |
+
+## How it works
+
+```
+src/
+  lib/                 Pure TypeScript, no browser APIs, fully unit-tested
+    types.ts           Project model (time is in 16th-note steps)
+    theory.ts          Scales, diatonic chords, naming/spelling, voice leading, fitting
+    rng.ts             Seeded RNG, so every idea can be reproduced
+    generators/        drums, bass, melody, chords, genres (Inspire), transforms
+    midi.ts            MIDI export/import, drag-to-DAW
+    ai/magenta.ts      Lazy-loaded Magenta models and conversions
+  audio/
+    rig.ts             Instruments, drum kits, mixer, effects; schedules one step at a time
+    engine.ts          Live transport, reads the current project every 16th note
+    render.ts          Offline WAV rendering using the same rig, so exports match playback
+    input.ts           MIDI controllers and computer keyboard
+  store/               Zustand state, undo/redo, autosave, actions
+  components/          React UI
+```
+
+Design choices:
+- **The generators are pure functions** of `(settings, chords, seed)`. That makes them testable and makes "same idea, new settings" possible.
+- **The audio engine reads the project every step** instead of rebuilding sequences, so edits are heard on the next 16th note. Playback plans are cached per notes array.
+- **AI is optional and lazy.** TensorFlow and the models load only when you click an AI button. The models run locally in the browser.
+- **One rig** (the instrument and mixer setup) serves both live playback and offline WAV export.
+
+## Credits
+
+- [Tone.js](https://tonejs.github.io/) for audio, [@tonejs/midi](https://github.com/Tonejs/Midi) for MIDI files
+- [Magenta.js](https://magenta.tensorflow.org/) models by Google (MusicVAE, MusicRNN, ImprovRNN)
+- Drum kits and instrument samples carried over from the original Harmonix project

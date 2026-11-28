@@ -1,0 +1,372 @@
+import type { ChordEvent, DrumHit, Note, NoteTrackKind, Project, TrackKind } from "../lib/types";
+import { STEPS_PER_BAR, totalSteps } from "../lib/types";
+import { createRng, newSeed } from "../lib/rng";
+import { generateAll, inspire, regenerateTrack, rerenderChordNotes } from "../lib/generators/genres";
+import { applyFill, dedupeHits, DRUM_GENRES } from "../lib/generators/drums";
+import * as T from "../lib/generators/transforms";
+import { bestTransposition, diatonicChord, pc, scaleDef, scalePcs, snapToScale } from "../lib/theory";
+import { downloadBytes, midiFileName, parseMidi, projectToMidi } from "../lib/midi";
+import type { ModelId } from "../lib/ai/magenta";
+import { getProject, useStore } from "./useStore";
+import { engine } from "../audio/engine";
+
+const st = () => useStore.getState();
+
+// ─── Small immutable helpers ────────────────────────────────────────────────
+
+export function setNotes(p: Project, kind: NoteTrackKind, notes: Note[]): Project {
+  return { ...p, tracks: { ...p.tracks, [kind]: { ...p.tracks[kind], notes } } };
+}
+
+export function setHits(p: Project, hits: DrumHit[]): Project {
+  return { ...p, tracks: { ...p.tracks, drums: { ...p.tracks.drums, hits } } };
+}
+
+export function patchTrack<K extends TrackKind>(kind: K, patch: Partial<Project["tracks"][K]>, history = false) {
+  const fn = (p: Project): Project => ({ ...p, tracks: { ...p.tracks, [kind]: { ...p.tracks[kind], ...patch } } });
+  if (history) st().commit(fn);
+  else st().update(fn);
+}
+
+/**
+ * Change a generator setting and immediately regenerate that track with the same seed, so you hear
+ * how the setting changes *this* idea. Unlocked tracks only; a slider drag is one undo step.
+ */
+export function patchSettings<K extends TrackKind>(kind: K, patch: Partial<Project["tracks"][K]["settings"]>) {
+  const chordsBefore = getProject().chords;
+  st().commit((p) => {
+    const next: Project = {
+      ...p,
+      tracks: { ...p.tracks, [kind]: { ...p.tracks[kind], settings: { ...p.tracks[kind].settings, ...patch } } },
+    };
+    return next.tracks[kind].locked ? next : regenerateTrack(next, kind, next.tracks[kind].seed);
+  }, `settings:${kind}:${Object.keys(patch).join(",")}`);
+  if (kind === "chords" && JSON.stringify(getProject().chords) !== JSON.stringify(chordsBefore)) st().set({ chordsDirty: true });
+}
+
+// ─── Generation ─────────────────────────────────────────────────────────────
+
+const LABEL: Record<TrackKind, string> = { drums: "Drums", bass: "Bass", melody: "Melody", chords: "Chords" };
+
+export function generate(kind: TrackKind) {
+  const p = getProject();
+  if (p.tracks[kind].locked) return st().toast(`${LABEL[kind]} is locked. Unlock it to regenerate.`, "info");
+  st().commit((proj) => regenerateTrack(proj, kind, newSeed()));
+  if (kind === "chords") {
+    st().set({ chordsDirty: true });
+    offerRefit("New chords");
+  }
+}
+
+/** After chords change, offer to re-fit bass & melody to them (same seeds = same ideas, new harmony). */
+function offerRefit(prefix: string) {
+  const p = getProject();
+  const refittable = (["bass", "melody"] as const).filter((k) => !p.tracks[k].locked);
+  if (refittable.length === 0) return;
+  st().toast(`${prefix}. Update bass & melody to match?`, "info", { label: "Re-fit", run: refitToChords });
+}
+
+export function refitToChords() {
+  st().commit((p) => {
+    let next = p;
+    for (const k of ["bass", "melody"] as const) {
+      if (!next.tracks[k].locked) next = regenerateTrack(next, k, next.tracks[k].seed);
+    }
+    return next;
+  });
+  st().set({ chordsDirty: false });
+  st().toast("Bass & melody now follow the chords", "success");
+}
+
+export function inspireMe(genreId: string) {
+  st().commit((p) => inspire(p, genreId, createRng(newSeed())));
+  st().set({ chordsDirty: false });
+}
+
+export function regenerateAllUnlocked() {
+  st().commit((p) => generateAll(p, createRng(newSeed()), true));
+}
+
+export function variation(kind: TrackKind, amount = 0.3) {
+  const rng = createRng(newSeed());
+  st().commit((p) => {
+    const total = totalSteps(p);
+    if (kind === "drums") return setHits(p, T.mutateHits(p.tracks.drums.hits, amount, total, rng));
+    if (kind === "chords") {
+      // Chord variation: swap one chord for another diatonic chord, then re-voice.
+      if (p.chords.length === 0) return p;
+      const i = rng.int(0, p.chords.length - 1);
+      const n = scaleDef(p.scale).chordParent ? 7 : scaleDef(p.scale).intervals.length;
+      const { root, intervals } = diatonicChord(p.key, p.scale, rng.int(0, n - 1), p.tracks.chords.settings.ext);
+      const chords = p.chords.map((c, j) => (j === i ? { ...c, root, intervals } : c));
+      return rerenderChordNotes({ ...p, chords });
+    }
+    return setNotes(p, kind, T.mutateNotes(p.tracks[kind].notes, amount, p.key, p.scale, p.chords, total, rng));
+  });
+  if (kind === "chords") st().set({ chordsDirty: true });
+}
+
+// ─── Transforms ─────────────────────────────────────────────────────────────
+
+export type NoteTransform =
+  | "up" | "down" | "octUp" | "octDown" | "reverse" | "invert" | "double" | "half"
+  | "left" | "right" | "humanize" | "fit" | "repeat" | "clear";
+
+export function transformNotes(kind: NoteTrackKind, op: NoteTransform) {
+  st().commit((p) => {
+    const notes = p.tracks[kind].notes;
+    const total = totalSteps(p);
+    const rng = createRng(newSeed());
+    const map: Record<NoteTransform, () => Note[]> = {
+      up: () => T.transposeInScale(notes, 1, p.key, p.scale),
+      down: () => T.transposeInScale(notes, -1, p.key, p.scale),
+      octUp: () => T.transpose(notes, 12),
+      octDown: () => T.transpose(notes, -12),
+      reverse: () => T.reverse(notes, total),
+      invert: () => T.invert(notes, p.key, p.scale),
+      double: () => T.doubleTime(notes, total),
+      half: () => T.halfTime(notes, total),
+      left: () => T.shiftNotes(notes, -1, total),
+      right: () => T.shiftNotes(notes, 1, total),
+      humanize: () => T.humanizeNotes(notes, rng),
+      fit: () => T.fitToScale(notes, p.key, p.scale),
+      repeat: () => T.repeatFirstBar(notes, p.bars),
+      clear: () => [],
+    };
+    return setNotes(p, kind, map[op]());
+  });
+}
+
+export type DrumTransform = "left" | "right" | "humanize" | "repeat" | "fill" | "clear";
+
+export function transformDrums(op: DrumTransform) {
+  st().commit((p) => {
+    const hits = p.tracks.drums.hits;
+    const total = totalSteps(p);
+    const rng = createRng(newSeed());
+    switch (op) {
+      case "left": return setHits(p, T.shiftHits(hits, -1, total));
+      case "right": return setHits(p, T.shiftHits(hits, 1, total));
+      case "humanize": return setHits(p, T.humanizeHits(hits, rng));
+      case "repeat": return setHits(p, T.repeatFirstBar(hits, p.bars));
+      case "clear": return setHits(p, []);
+      case "fill": {
+        const copy = hits.map((h) => ({ ...h }));
+        applyFill(copy, DRUM_GENRES[p.tracks.drums.settings.genre]?.fill ?? "snare", p.bars, rng);
+        return setHits(p, dedupeHits(copy));
+      }
+    }
+  });
+}
+
+// ─── Song-level edits ───────────────────────────────────────────────────────
+
+/** Change key: transposes everything by the shortest distance, so your idea is kept. */
+export function setKey(key: number) {
+  st().commit((p) => {
+    let d = pc(key - p.key);
+    if (d > 6) d -= 12;
+    const tr = (notes: Note[]) => T.transpose(notes, d);
+    return {
+      ...p,
+      key,
+      chords: p.chords.map((c) => ({ ...c, root: pc(c.root + d) })),
+      tracks: {
+        ...p.tracks,
+        bass: { ...p.tracks.bass, notes: tr(p.tracks.bass.notes) },
+        melody: { ...p.tracks.melody, notes: tr(p.tracks.melody.notes) },
+        chords: { ...p.tracks.chords, notes: tr(p.tracks.chords.notes) },
+      },
+    };
+  });
+}
+
+/** Change scale: chords keep their scale degree, notes snap to the new scale. */
+export function setScale(scale: string) {
+  st().commit((p) => {
+    const oldPcs = scalePcs(p.key, p.scale);
+    const parentLen = 7;
+    const chords: ChordEvent[] = p.chords.map((c) => {
+      const deg = oldPcs.indexOf(c.root);
+      if (deg < 0) return c; // borrowed chord: leave it
+      const tones = c.intervals.length >= 5 ? "9th" : c.intervals.length === 4 ? "7th" : "triad";
+      const degree = oldPcs.length === parentLen ? deg : Math.round((deg / oldPcs.length) * parentLen);
+      return { ...c, ...diatonicChord(p.key, scale, degree, tones) };
+    });
+    const fit = (notes: Note[]) => notes.map((n) => ({ ...n, pitch: snapToScale(n.pitch, p.key, scale) }));
+    const next: Project = {
+      ...p, scale, chords,
+      tracks: { ...p.tracks, bass: { ...p.tracks.bass, notes: fit(p.tracks.bass.notes) }, melody: { ...p.tracks.melody, notes: fit(p.tracks.melody.notes) } },
+    };
+    return rerenderChordNotes(next);
+  });
+}
+
+/** Change loop length: repeats content when growing, trims when shrinking. */
+export function setBars(bars: number) {
+  st().commit((p) => resizeProject(p, bars));
+}
+
+export function resizeProject(p: Project, bars: number): Project {
+  {
+    if (bars === p.bars) return p;
+    const oldTotal = totalSteps(p);
+    const total = bars * STEPS_PER_BAR;
+    const tileNotes = (notes: Note[]) => {
+      const out: Note[] = [];
+      for (let off = 0; off < total; off += oldTotal) for (const n of notes) if (n.start + off < total) out.push({ ...n, start: n.start + off, dur: Math.min(n.dur, total - n.start - off) });
+      return out;
+    };
+    const hits: DrumHit[] = [];
+    for (let off = 0; off < total; off += oldTotal) for (const h of p.tracks.drums.hits) if (h.step + off < total) hits.push({ ...h, step: h.step + off });
+    const chords: ChordEvent[] = [];
+    for (let off = 0; off < total; off += oldTotal) for (const c of p.chords) if (c.start + off < total) chords.push({ ...c, start: c.start + off, dur: Math.min(c.dur, total - c.start - off) });
+    return {
+      ...p, bars, chords,
+      tracks: {
+        drums: { ...p.tracks.drums, hits },
+        bass: { ...p.tracks.bass, notes: tileNotes(p.tracks.bass.notes) },
+        melody: { ...p.tracks.melody, notes: tileNotes(p.tracks.melody.notes) },
+        chords: { ...p.tracks.chords, notes: tileNotes(p.tracks.chords.notes) },
+      },
+    };
+  }
+}
+
+export function editChord(index: number, chord: Pick<ChordEvent, "root" | "intervals">) {
+  st().commit((p) => rerenderChordNotes({ ...p, chords: p.chords.map((c, i) => (i === index ? { ...c, ...chord } : c)) }));
+  st().set({ chordsDirty: true });
+}
+
+// ─── AI ─────────────────────────────────────────────────────────────────────
+
+export type AiAction = "drums" | "drumsSimilar" | "melody" | "melodySimilar" | "trio" | "continue" | "improvise";
+
+export const AI_MODEL_FOR: Record<AiAction, ModelId> = {
+  drums: "drumsVae", drumsSimilar: "drumsVae", melody: "melodyVae", melodySimilar: "melodyVae",
+  trio: "trioVae", continue: "melodyRnn", improvise: "improvRnn",
+};
+
+export async function runAi(action: AiAction) {
+  if (st().aiBusy) return;
+  st().set({ aiBusy: true }); // claim the slot before any await, so double-clicks can't start two runs
+  const model = AI_MODEL_FOR[action];
+  let downloadToast: number | null = null;
+  try {
+    const ai = await import("../lib/ai/magenta");
+    const wasLoaded = ai.isLoaded(model);
+    st().set({ ai: { ...st().ai, [model]: wasLoaded ? "ready" : "loading" } });
+    if (!wasLoaded) downloadToast = st().toast(`Downloading ${ai.MODELS[model].name} model (~${ai.MODELS[model].sizeMb} MB, first time only)…`);
+    await ai.loadModel(model);
+    if (downloadToast) st().dismissToast(downloadToast);
+    st().set({ ai: { ...st().ai, [model]: "ready" } });
+    const p = getProject();
+    const temp = st().temperature;
+    const total = totalSteps(p);
+    // AI output comes back in a random key: shift it (keeping its shape) into yours.
+    const intoKey = (notes: Note[], lo: number, hi: number) => {
+      const t = bestTransposition(notes, p.key, p.scale);
+      return notes.map((n) => {
+        let pitch = snapToScale(n.pitch + t, p.key, p.scale);
+        while (pitch < lo) pitch += 12;
+        while (pitch > hi) pitch -= 12;
+        return { ...n, pitch };
+      });
+    };
+    const mel = p.tracks.melody.settings;
+    const melLo = mel.octave - 14, melHi = mel.octave + 14;
+    let next: Project | null = null;
+    if (action === "drums" || action === "drumsSimilar") {
+      const hits = await ai.aiDrums(total, temp, p.tracks.drums.hits, action === "drumsSimilar" ? 0.8 : undefined);
+      next = setHits(getProject(), dedupeHits(hits));
+    } else if (action === "melody") {
+      next = setNotes(getProject(), "melody", intoKey(await ai.aiMelody(total, temp), melLo, melHi));
+    } else if (action === "melodySimilar") {
+      // Short melodies can decode back to themselves; loosen the similarity until something changes.
+      const current = JSON.stringify(p.tracks.melody.notes.map((n) => [n.pitch, n.start]));
+      let notes: Note[] = [];
+      for (const similarity of [0.7, 0.5, 0.3]) {
+        notes = intoKey(await ai.aiMelody(total, temp, p.tracks.melody.notes, similarity), melLo, melHi);
+        if (JSON.stringify(notes.map((n) => [n.pitch, n.start])) !== current) break;
+      }
+      next = setNotes(getProject(), "melody", notes);
+    } else if (action === "continue") {
+      next = setNotes(getProject(), "melody", intoKey(await ai.aiContinue(p.tracks.melody.notes, total, temp), melLo, melHi));
+    } else if (action === "improvise") {
+      const notes = await ai.aiImprovise(p.chords, total, temp);
+      next = setNotes(getProject(), "melody", notes.map((n) => {
+        let pitch = n.pitch;
+        while (pitch < melLo) pitch += 12;
+        while (pitch > melHi) pitch -= 12;
+        return { ...n, pitch };
+      }));
+    } else if (action === "trio") {
+      const out = await ai.aiTrio(total, temp);
+      const t = bestTransposition([...out.melody, ...out.bass], p.key, p.scale);
+      const shift = (notes: Note[], lo: number, hi: number) => notes.map((n) => {
+        let pitch = snapToScale(n.pitch + t, p.key, p.scale);
+        while (pitch < lo) pitch += 12;
+        while (pitch > hi) pitch -= 12;
+        return { ...n, pitch };
+      });
+      let q = getProject();
+      if (!q.tracks.melody.locked) q = setNotes(q, "melody", shift(out.melody, melLo, melHi));
+      if (!q.tracks.bass.locked) q = setNotes(q, "bass", shift(out.bass, p.tracks.bass.settings.octave - 12, p.tracks.bass.settings.octave + 12));
+      // The trio model occasionally returns near-empty drums; keep yours rather than wipe them.
+      const usableDrums = out.drums.length >= 8;
+      if (!q.tracks.drums.locked && usableDrums) q = setHits(q, dedupeHits(out.drums));
+      if (!usableDrums) st().toast("The AI drums came back almost empty, so your drums were kept.");
+      next = q;
+    }
+    if (next) {
+      const result = next;
+      st().commit(() => result);
+      st().toast("AI idea ready", "success");
+    }
+  } catch (e) {
+    if (downloadToast) st().dismissToast(downloadToast);
+    st().set({ ai: { ...st().ai, [model]: "error" } });
+    st().toast(e instanceof Error ? e.message : "The AI model failed. Check your connection and try again.", "error");
+  } finally {
+    st().set({ aiBusy: false });
+  }
+}
+
+// ─── Import / export ────────────────────────────────────────────────────────
+
+export function exportMidi(kinds: TrackKind[]) {
+  const p = getProject();
+  downloadBytes(projectToMidi(p, kinds), midiFileName(p, kinds.length === 1 ? kinds[0] : undefined));
+}
+
+export async function exportWav() {
+  const { renderWav } = await import("../audio/render");
+  engine.stop();
+  st().toast("Rendering WAV…");
+  try {
+    const p = getProject();
+    const bytes = await renderWav(p, 2);
+    downloadBytes(bytes, midiFileName(p).replace(/\.mid$/, ".wav"), "audio/wav");
+    st().toast("WAV exported", "success");
+  } catch (e) {
+    st().toast(`WAV export failed: ${e instanceof Error ? e.message : e}`, "error");
+  }
+}
+
+export async function importMidiFile(file: File, kind: TrackKind) {
+  try {
+    const data = await file.arrayBuffer();
+    const imported = parseMidi(data, kind === "drums");
+    if (kind === "drums" ? imported.hits.length === 0 : imported.notes.length === 0) {
+      return st().toast("That MIDI file had no usable notes for this track.", "error");
+    }
+    st().commit((p) => {
+      // Grow the loop to fit the import (the other parts repeat to fill).
+      const next = imported.bars > p.bars ? resizeProject(p, imported.bars) : p;
+      return kind === "drums" ? setHits(next, dedupeHits(imported.hits)) : setNotes(next, kind, imported.notes);
+    });
+    st().toast(`Imported ${file.name} into ${LABEL[kind]}`, "success");
+  } catch {
+    st().toast("Couldn't read that MIDI file.", "error");
+  }
+}
