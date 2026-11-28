@@ -47,6 +47,8 @@ interface State {
   caption: { kind: TrackKind | "all"; text: string } | null; // plain-English "what just happened"
   welcomeOpen: boolean;
   editorTab: "notes" | "sound";
+  songMode: boolean; // play the arrangement instead of looping
+  selectedSection: string | null;
 
   /**
    * Apply a content change and record it for undo. Calls sharing a `coalesce` key within a second
@@ -94,6 +96,8 @@ export const useStore = create<State>((set, get) => ({
   caption: null,
   welcomeOpen: localStorage.getItem("loopsmith:welcomed") !== "1",
   editorTab: "notes",
+  songMode: false,
+  selectedSection: null,
 
   commit: (fn, coalesce) => {
     const before = get().project;
@@ -139,6 +143,7 @@ useStore.subscribe((s, prev) => {
 });
 
 /** Playhead lives in its own tiny store so the 16th-note updates only re-render the playhead. */
-export const usePlayhead = create<{ step: number }>(() => ({ step: -1 }));
+/** `step` = position in the loop; `songStep` = position in the song (song mode). */
+export const usePlayhead = create<{ step: number; songStep: number }>(() => ({ step: -1, songStep: -1 }));
 
 export const getProject = () => useStore.getState().project;

@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useStore } from "../store/useStore";
 import { engine } from "../audio/engine";
-import { exportMidi, exportWav, inspireMe, setBars, setMeter, setMood } from "../store/actions";
+import { exportMidi, exportSongMidi, exportSongWav, exportWav, inspireMe, setBars, setMeter, setMood } from "../store/actions";
 import { METERS } from "../lib/meter";
 import { GENRES } from "../lib/generators/genres";
 import { noteNamesFor, SCALES, scaleDef } from "../lib/theory";
@@ -11,6 +11,7 @@ export function TopBar() {
   const project = useStore((s) => s.project);
   const playing = useStore((s) => s.playing);
   const pro = useStore((s) => s.pro);
+  const hasSong = useStore((s) => (s.project.song?.sections.length ?? 0) > 0);
   const canUndo = useStore((s) => s.past.length > 0);
   const canRedo = useStore((s) => s.future.length > 0);
   const { undo, redo, update, set } = useStore.getState();
@@ -66,6 +67,11 @@ export function TopBar() {
               <button onClick={() => { exportMidi(["chords"]); close(); }}>MIDI — chords</button>
               <hr />
               <button onClick={() => { exportWav(); close(); }}>WAV audio (2 loops)</button>
+              {hasSong && <>
+                <hr />
+                <button onClick={() => { exportSongMidi(); close(); }}>🎬 Full song — MIDI</button>
+                <button onClick={() => { exportSongWav(); close(); }}>🎬 Full song — WAV</button>
+              </>}
               <p className="menu-hint">Tip: drag a track's ⠿ handle straight into your DAW.</p>
             </>
           )}

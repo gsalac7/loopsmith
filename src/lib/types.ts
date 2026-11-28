@@ -2,6 +2,7 @@
 
 import { stepsPerBar } from "./meter";
 import type { DrumPatch, SynthPatch } from "../audio/patches";
+import type { Song } from "./song";
 
 /** Steps per bar in 4/4. Other meters: see meter.ts (stepsPerBar). */
 export const STEPS_PER_BAR = 16;
@@ -115,6 +116,7 @@ export interface Project {
   meter: string; // time signature id, e.g. "4/4", "6/8" (see meter.ts)
   chords: ChordEvent[];
   tracks: Tracks;
+  song?: Song; // arrangement of sections (song mode)
 }
 
 export const totalSteps = (p: Pick<Project, "bars" | "meter">) => p.bars * stepsPerBar(p.meter);

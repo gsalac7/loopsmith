@@ -6,6 +6,7 @@ import { cancelOptions, generate, inspireMe, patchTrack, showOptions, variation 
 import { engine } from "./audio/engine";
 import { isTypingTarget, setupComputerKeyboard, setupMidi } from "./audio/input";
 import { TopBar } from "./components/TopBar";
+import { SongBar } from "./components/SongBar";
 import { TrackList } from "./components/TrackList";
 import { Editor } from "./components/Editor";
 import { GeneratePanel } from "./components/GeneratePanel";
@@ -58,6 +59,7 @@ export default function App() {
   return (
     <div className="app">
       <TopBar />
+      <SongBar />
       <main className="workspace">
         <TrackList />
         <Editor />

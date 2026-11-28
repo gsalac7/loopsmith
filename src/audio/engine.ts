@@ -5,6 +5,7 @@ import type { Note, Project, TrackKind } from "../lib/types";
 import { TRACK_KINDS, totalSteps } from "../lib/types";
 import { getProject, usePlayhead, useStore } from "../store/useStore";
 import { Rig } from "./rig";
+import { locate, sectionProject, songTotalSteps } from "../lib/song";
 
 class Engine {
   private rig: Rig | null = null;
@@ -47,12 +48,13 @@ class Engine {
     });
   }
 
-  async play() {
+  /** Start playback (in song mode, optionally from a song step, e.g. the start of a section). */
+  async play(fromSongStep = 0) {
     const rig = await this.ensure();
     const transport = Tone.getTransport();
-    if (transport.state === "started") return;
+    if (transport.state === "started") return this.seek(fromSongStep);
     transport.bpm.value = getProject().bpm;
-    this.counter = 0;
+    this.counter = fromSongStep;
     this.repeatId = transport.scheduleRepeat((time) => this.tick(rig, time), "16n", 0);
     transport.start("+0.05");
     useStore.getState().set({ playing: true });
@@ -65,7 +67,7 @@ class Engine {
     this.repeatId = null;
     this.rig?.releaseAll();
     this.flushRecording();
-    usePlayhead.setState({ step: -1 });
+    usePlayhead.setState({ step: -1, songStep: -1 });
     useStore.getState().set({ playing: false });
   }
 
@@ -73,13 +75,27 @@ class Engine {
     return Tone.getTransport().state === "started" ? this.stop() : this.play();
   }
 
+  /** Jump to a song position; takes effect on the next 16th. */
+  seek(songStep: number) {
+    this.counter = songStep;
+  }
+
   private tick(rig: Rig, time: number) {
     const p = getProject();
+    if (useStore.getState().songMode && p.song?.sections.length) {
+      // Song mode: walk the arrangement; each repeat plays its section's variation of the loop.
+      const songStep = this.counter % songTotalSteps(p);
+      this.counter++;
+      const at = locate(p, songStep)!;
+      rig.scheduleStep(sectionProject(p, at.segment.section, at.segment.last), at.step, time);
+      Tone.getDraw().schedule(() => usePlayhead.setState({ step: at.step, songStep }), time);
+      return;
+    }
     const total = totalSteps(p);
     const step = this.counter % total;
     this.counter++;
     rig.scheduleStep(p, step, time);
-    Tone.getDraw().schedule(() => usePlayhead.setState({ step }), time);
+    Tone.getDraw().schedule(() => usePlayhead.setState({ step, songStep: -1 }), time);
   }
 
   /** Position within the loop in (fractional) steps, for recording. */

@@ -15,6 +15,7 @@ import { getProject, useStore } from "./useStore";
 import { engine } from "../audio/engine";
 import { clonePatch, kitPatch, presetPatch, randomDrumPatch, randomPatch, SYNTH_PRESETS, type DrumPatch, type PresetCategory, type SynthPatch } from "../audio/patches";
 import { describeLoop, describeTrack, keyText } from "../lib/describe";
+import { autoArrange, flattenSong, formatTime, makeSection, SECTION_TYPES, songSeconds, type Section, type SectionType } from "../lib/song";
 
 const st = () => useStore.getState();
 
@@ -522,3 +523,71 @@ export function randomSound(kind: TrackKind, category?: Exclude<PresetCategory, 
 }
 
 export const presetName = (id: string) => SYNTH_PRESETS[id]?.name ?? id;
+
+// ─── Song mode ──────────────────────────────────────────────────────────────
+
+const setSections = (fn: (sections: Section[]) => Section[], coalesce?: string) =>
+  st().commit((p) => ({ ...p, song: { sections: fn(p.song?.sections ?? []) } }), coalesce);
+
+export function autoArrangeSong() {
+  st().commit((p) => ({ ...p, song: { sections: autoArrange(p) } }));
+  const p = getProject();
+  st().set({ songMode: true, selectedSection: null, caption: { kind: "all", text: `🎬 Arranged a ${formatTime(songSeconds(p))} song: ${p.song!.sections.map((s) => s.name).join(" → ")}. Each section is a variation of your loop, so edits to the loop update the whole song.` } });
+}
+
+export function addSection(type: SectionType) {
+  const s = makeSection(type);
+  setSections((list) => [...list, s]);
+  st().set({ songMode: true, selectedSection: s.id, caption: { kind: "all", text: `${SECTION_TYPES[type].emoji} Added a ${SECTION_TYPES[type].name}: ${SECTION_TYPES[type].desc.toLowerCase()}.` } });
+}
+
+export function updateSection(id: string, patch: Partial<Section>, coalesce?: string) {
+  setSections((list) => list.map((s) => (s.id === id ? { ...s, ...patch } : s)), coalesce ? `section:${id}:${coalesce}` : undefined);
+}
+
+export function moveSection(id: string, dir: -1 | 1) {
+  setSections((list) => {
+    const i = list.findIndex((s) => s.id === id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length) return list;
+    const copy = [...list];
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+    return copy;
+  });
+}
+
+export function duplicateSection(id: string) {
+  setSections((list) => {
+    const i = list.findIndex((s) => s.id === id);
+    if (i < 0) return list;
+    const copy = { ...makeSection(list[i].type), ...list[i], id: makeSection(list[i].type).id, parts: { ...list[i].parts } };
+    return [...list.slice(0, i + 1), copy, ...list.slice(i + 1)];
+  });
+}
+
+export function removeSection(id: string) {
+  setSections((list) => list.filter((s) => s.id !== id));
+  if (st().selectedSection === id) st().set({ selectedSection: null });
+  if ((getProject().song?.sections.length ?? 0) === 0) st().set({ songMode: false });
+}
+
+export function exportSongMidi() {
+  const p = getProject();
+  downloadBytes(projectToMidi(flattenSong(p), ["drums", "bass", "melody", "chords"]), midiFileName(p).replace(/\.mid$/, "-song.mid"));
+}
+
+export async function exportSongWav() {
+  const { renderSongWav } = await import("../audio/render");
+  engine.stop();
+  const p = getProject();
+  st().toast(`Rendering the full song (${formatTime(songSeconds(p))})…`);
+  try {
+    const bytes = await renderSongWav(p, (done, total) =>
+      st().set({ caption: { kind: "all", text: `🎬 Rendering the song… ${Math.round((done / total) * 100)}%` } }));
+    downloadBytes(bytes, midiFileName(p).replace(/\.mid$/, "-song.wav"), "audio/wav");
+    st().set({ caption: null });
+    st().toast("Song WAV exported", "success");
+  } catch (e) {
+    st().toast(`Song export failed: ${e instanceof Error ? e.message : e}`, "error");
+  }
+}
