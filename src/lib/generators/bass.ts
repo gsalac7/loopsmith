@@ -1,6 +1,6 @@
 import type { Rng } from "../rng";
 import type { BassSettings, BassStyle, ChordEvent, Note } from "../types";
-import { STEPS_PER_BAR } from "../types";
+import { beatSteps, isBeat, mapFrom44, mapPositions, meterGrid, offbeats, type Grid } from "../meter";
 import { chordAt, nearestPitchOfClass, scaleStep, snapToScale } from "../theory";
 
 export const BASS_STYLES: Record<BassStyle, string> = {
@@ -20,6 +20,8 @@ interface Ctx {
   scale: string;
   chords: ChordEvent[];
   bars: number;
+  grid: Grid;
+  spb: number;
   kicks: number[];
   rng: Rng;
   s: BassSettings;
@@ -52,8 +54,8 @@ function legato(onsets: number[], total: number, cap: number, gate = 1): { start
 function onsetsFromWeights(weights: number[], density: number, ctx: Ctx, mustHave: number[] = [0]): number[] {
   const out: number[] = [];
   for (let b = 0; b < ctx.bars; b++) {
-    weights.forEach((w, i) => {
-      if (mustHave.includes(i) || ctx.rng.chance(Math.min(0.95, w * (0.35 + density)))) out.push(b * STEPS_PER_BAR + i);
+    mapFrom44(weights, ctx.grid).forEach((w, i) => {
+      if (mustHave.includes(i) || ctx.rng.chance(Math.min(0.95, w * (0.35 + density)))) out.push(b * ctx.spb + i);
     });
   }
   return out;
@@ -77,7 +79,7 @@ const styles: Record<BassStyle, (ctx: Ctx) => Note[]> = {
 
   followKick(ctx) {
     if (ctx.kicks.length === 0) return styles["808"](ctx);
-    return legato(ctx.kicks, ctx.bars * STEPS_PER_BAR, 8, 0.95).map(({ start, dur }) => {
+    return legato(ctx.kicks, ctx.bars * ctx.spb, 8, 0.95).map(({ start, dur }) => {
       const root = rootAt(ctx, start);
       const up = dur <= 2 && ctx.rng.chance(0.3 * (0.5 + ctx.s.density));
       return { pitch: up ? root + 12 : root, start, dur, vel: clampVel(110 + ctx.rng.int(-8, 4)) };
@@ -90,9 +92,9 @@ const styles: Record<BassStyle, (ctx: Ctx) => Note[]> = {
     const tpl = ctx.rng.pick(templates);
     for (let b = 0; b < ctx.bars; b++) {
       const bar = ctx.rng.chance(0.25 + ctx.s.density * 0.3) ? ctx.rng.pick(templates) : tpl;
-      for (const s of bar) onsets.push(b * STEPS_PER_BAR + s);
+      for (const s of mapPositions(bar, ctx.grid)) onsets.push(b * ctx.spb + s);
     }
-    const notes = legato(onsets, ctx.bars * STEPS_PER_BAR, 12).map(({ start, dur }) => ({
+    const notes = legato(onsets, ctx.bars * ctx.spb, 12).map(({ start, dur }) => ({
       pitch: rootAt(ctx, start), start, dur, vel: 115,
     })) as Note[];
     // Glides: slide up to the octave, the fifth, or into the next chord root.
@@ -111,13 +113,13 @@ const styles: Record<BassStyle, (ctx: Ctx) => Note[]> = {
 
   pulse(ctx) {
     const notes: Note[] = [];
-    const total = ctx.bars * STEPS_PER_BAR;
+    const total = ctx.bars * ctx.spb;
     const step = ctx.s.density > 0.75 ? 1 : 2;
     for (let s = 0; s < total; s += step) {
       const root = rootAt(ctx, s);
       const off = (s / step) % 2 === 1;
       const pitch = off && ctx.rng.chance(0.35 + ctx.s.density * 0.4) ? root + 12 : root;
-      notes.push({ pitch, start: s, dur: Math.max(1, step - (step > 1 ? 1 : 0)), vel: clampVel((s % 4 === 0 ? 112 : 92) + ctx.rng.int(-5, 5)) });
+      notes.push({ pitch, start: s, dur: Math.max(1, step - (step > 1 ? 1 : 0)), vel: clampVel((isBeat(ctx.grid, s) ? 112 : 92) + ctx.rng.int(-5, 5)) });
     }
     return notes;
   },
@@ -125,13 +127,13 @@ const styles: Record<BassStyle, (ctx: Ctx) => Note[]> = {
   acid(ctx) {
     const weights = [1, 0.4, 0.6, 0.5, 0.7, 0.4, 0.6, 0.5, 0.9, 0.4, 0.6, 0.5, 0.7, 0.4, 0.6, 0.6];
     const onsets = onsetsFromWeights(weights, ctx.s.density, ctx);
-    const total = ctx.bars * STEPS_PER_BAR;
+    const total = ctx.bars * ctx.spb;
     const notes: Note[] = [];
     const sorted = [...new Set(onsets)].sort((a, b) => a - b);
     sorted.forEach((start, i) => {
       const root = rootAt(ctx, start);
       const choices = [root, root, root + 12, scaleStep(root, 6, ctx.key, ctx.scale), fifthAt(ctx, start), scaleStep(root, 2, ctx.key, ctx.scale), root - 12 >= 24 ? root - 12 : root];
-      const pitch = start % STEPS_PER_BAR === 0 ? root : ctx.rng.pick(choices);
+      const pitch = start % ctx.spb === 0 ? root : ctx.rng.pick(choices);
       const next = sorted[i + 1] ?? total;
       const slide = i > 0 && sorted[i - 1] === start - 1 && ctx.rng.chance(ctx.s.slides * 0.6);
       const accent = ctx.rng.chance(0.3);
@@ -146,32 +148,34 @@ const styles: Record<BassStyle, (ctx: Ctx) => Note[]> = {
 
   walking(ctx) {
     const notes: Note[] = [];
-    const total = ctx.bars * STEPS_PER_BAR;
+    const total = ctx.bars * ctx.spb;
     let prev = rootAt(ctx, 0);
-    for (let s = 0; s < total; s += 4) {
+    const beats = beatSteps(ctx.grid, ctx.bars);
+    beats.forEach((s, bi) => {
+      const next = beats[bi + 1] ?? total;
       const c = chordAt(ctx.chords, s);
       const isChordStart = !c || c.start === s;
-      const nextRoot = rootAt(ctx, (s + 4) % total);
-      const nextIsChange = (chordAt(ctx.chords, s + 4)?.start ?? -1) === s + 4 || s + 4 >= total;
+      const nextRoot = rootAt(ctx, next % total);
+      const nextIsChange = (chordAt(ctx.chords, next)?.start ?? -1) === next || next >= total;
       let pitch: number;
       if (isChordStart) pitch = rootAt(ctx, s);
       else if (nextIsChange) pitch = ctx.rng.chance(0.5) ? nextRoot + (ctx.rng.chance(0.5) ? 1 : -1) : scaleStep(nextRoot, ctx.rng.pick([-1, 1]), ctx.key, ctx.scale);
       else pitch = ctx.rng.chance(0.5) ? fifthAt(ctx, s) : scaleStep(prev, ctx.rng.pick([-2, -1, 1, 2]), ctx.key, ctx.scale);
       while (pitch > ctx.s.octave + 9) pitch -= 12;
       while (pitch < ctx.s.octave - 9) pitch += 12;
-      notes.push({ pitch, start: s, dur: 3, vel: clampVel(100 + ctx.rng.int(-8, 6)) });
+      notes.push({ pitch, start: s, dur: Math.max(1, next - s - 1), vel: clampVel(100 + ctx.rng.int(-8, 6)) });
       prev = pitch;
-    }
+    });
     return notes;
   },
 
   funk(ctx) {
     const weights = [1, 0, 0.3, 0.5, 0.2, 0.3, 0.6, 0.35, 0.7, 0, 0.4, 0.5, 0.2, 0.4, 0.6, 0.5];
     const onsets = onsetsFromWeights(weights, ctx.s.density, ctx);
-    return legato(onsets, ctx.bars * STEPS_PER_BAR, 3, 0.7).map(({ start, dur }) => {
+    return legato(onsets, ctx.bars * ctx.spb, 3, 0.7).map(({ start, dur }) => {
       const root = rootAt(ctx, start);
-      const ghost = start % 4 !== 0 && ctx.rng.chance(0.2);
-      const pitch = start % STEPS_PER_BAR === 0 ? root : ctx.rng.weighted(
+      const ghost = !isBeat(ctx.grid, start) && ctx.rng.chance(0.2);
+      const pitch = start % ctx.spb === 0 ? root : ctx.rng.weighted(
         [root, root + 12, fifthAt(ctx, start), snapToScale(root + 10, ctx.key, ctx.scale)], [4, 2.5, 1.5, 1]);
       return { pitch, start, dur: ghost ? 1 : dur, vel: ghost ? 55 : clampVel(105 + ctx.rng.int(-10, 10)) };
     });
@@ -180,10 +184,10 @@ const styles: Record<BassStyle, (ctx: Ctx) => Note[]> = {
   house(ctx) {
     const onsets: number[] = [];
     for (let b = 0; b < ctx.bars; b++) {
-      for (const s of [2, 6, 10, 14]) onsets.push(b * STEPS_PER_BAR + s);
-      if (ctx.rng.chance(ctx.s.density * 0.6)) onsets.push(b * STEPS_PER_BAR + ctx.rng.pick([7, 11, 15]));
+      for (const s of offbeats(ctx.grid)) onsets.push(b * ctx.spb + s);
+      if (ctx.rng.chance(ctx.s.density * 0.6)) onsets.push(b * ctx.spb + ctx.rng.pick(offbeats(ctx.grid).map((x) => x + 1)));
     }
-    return legato(onsets, ctx.bars * STEPS_PER_BAR, 2).map(({ start, dur }) => {
+    return legato(onsets, ctx.bars * ctx.spb, 2).map(({ start, dur }) => {
       const root = rootAt(ctx, start);
       return { pitch: ctx.rng.chance(0.25) ? root + 12 : root, start, dur, vel: clampVel(108 + ctx.rng.int(-6, 6)) };
     });
@@ -191,19 +195,20 @@ const styles: Record<BassStyle, (ctx: Ctx) => Note[]> = {
 
   reggaeton(ctx) {
     const onsets: number[] = [];
-    for (let b = 0; b < ctx.bars; b++) for (const s of [0, 3, 8, 11]) onsets.push(b * STEPS_PER_BAR + s);
-    return legato(onsets, ctx.bars * STEPS_PER_BAR, 3, 0.9).map(({ start, dur }) => {
+    for (let b = 0; b < ctx.bars; b++) for (const s of mapPositions([0, 3, 8, 11], ctx.grid)) onsets.push(b * ctx.spb + s);
+    return legato(onsets, ctx.bars * ctx.spb, 3, 0.9).map(({ start, dur }) => {
       const root = rootAt(ctx, start);
-      return { pitch: start % 8 === 3 && ctx.rng.chance(0.4) ? fifthAt(ctx, start) : root, start, dur, vel: 110 };
+      return { pitch: !isBeat(ctx.grid, start) && ctx.rng.chance(0.4) ? fifthAt(ctx, start) : root, start, dur, vel: 110 };
     });
   },
 };
 
 export function generateBass(
-  key: number, scale: string, chords: ChordEvent[], bars: number, kicks: number[], s: BassSettings, rng: Rng,
+  key: number, scale: string, chords: ChordEvent[], bars: number, kicks: number[], s: BassSettings, rng: Rng, meter = "4/4",
 ): Note[] {
-  const ctx: Ctx = { key, scale, chords, bars, kicks, rng, s };
-  const total = bars * STEPS_PER_BAR;
+  const grid = meterGrid(meter);
+  const ctx: Ctx = { key, scale, chords, bars, kicks, rng, s, grid, spb: grid.spb };
+  const total = bars * ctx.spb;
   return (styles[s.style] ?? styles.root)(ctx)
     .filter((n) => n.start < total)
     .map((n) => ({ ...n, dur: Math.max(1, Math.min(n.dur, total - n.start)), pitch: Math.max(12, Math.min(84, n.pitch)) }));

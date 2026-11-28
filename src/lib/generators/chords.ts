@@ -1,6 +1,6 @@
 import type { Rng } from "../rng";
 import type { ChordEvent, ChordRhythm, ChordSettings, HarmonicRhythm, Note } from "../types";
-import { STEPS_PER_BAR } from "../types";
+import { mapFrom44, meterGrid } from "../meter";
 import { diatonicChord, scaleDef, voiceChord } from "../theory";
 
 /** Progressions as 0-based scale degrees. */
@@ -44,19 +44,20 @@ export function progressionDegrees(mood: string, rng: Rng, family: "major" | "mi
   return out;
 }
 
-export function chordStepLength(h: HarmonicRhythm): number {
-  return h === "half" ? STEPS_PER_BAR / 2 : h === "twoBars" ? STEPS_PER_BAR * 2 : STEPS_PER_BAR;
+export function chordStepLength(h: HarmonicRhythm, spb = 16): number {
+  return h === "half" ? Math.ceil(spb / 2) : h === "twoBars" ? spb * 2 : spb;
 }
 
 export function generateProgression(
-  key: number, scale: string, bars: number, settings: ChordSettings, rng: Rng,
+  key: number, scale: string, bars: number, settings: ChordSettings, rng: Rng, meter = "4/4",
 ): ChordEvent[] {
   const family = scaleDef(scale).family;
   const degrees = progressionDegrees(settings.mood, rng, family);
-  const total = bars * STEPS_PER_BAR;
+  const spb = meterGrid(meter).spb;
+  const total = bars * spb;
   // Short loops can't fit a slow harmonic rhythm; fall back to faster changes.
-  let len = chordStepLength(settings.harmonicRhythm);
-  while (len > STEPS_PER_BAR / 2 && total / len < Math.min(2, degrees.length)) len /= 2;
+  let len = chordStepLength(settings.harmonicRhythm, spb);
+  while (len > spb / 2 && total / len < Math.min(2, degrees.length)) len = Math.ceil(len / 2);
   const events: ChordEvent[] = [];
   for (let start = 0, i = 0; start < total; start += len, i++) {
     const d = degrees[i % degrees.length];
@@ -80,11 +81,23 @@ export const CHORD_RHYTHM_NAMES: Record<ChordRhythm, string> = {
   sustain: "Sustained", pulse: "Quarter pulse", stabs: "Syncopated stabs", offbeat: "Offbeat (house)", rnb: "R&B bounce",
 };
 
+/** The one-bar rhythm for a meter: the 4/4 template mapped beat by beat (sustain fills the bar). */
+function chordPattern(rhythm: ChordRhythm, grid: ReturnType<typeof meterGrid>): [number, number][] {
+  if (rhythm === "sustain") return [[0, grid.spb]];
+  const durs = Array.from({ length: 16 }, () => 0);
+  for (const [off, dur] of RHYTHMS[rhythm] ?? RHYTHMS.sustain) durs[off] = dur;
+  const out: [number, number][] = [];
+  mapFrom44(durs, grid).forEach((d, i) => d > 0 && out.push([i, d]));
+  return out;
+}
+
 /** Turn chord events into playable notes using a voicing + rhythm. */
-export function renderChordNotes(chords: ChordEvent[], settings: ChordSettings, rng: Rng): Note[] {
+export function renderChordNotes(chords: ChordEvent[], settings: ChordSettings, rng: Rng, meter = "4/4"): Note[] {
   const notes: Note[] = [];
   let prev: number[] | undefined;
-  const pattern = RHYTHMS[settings.rhythm] ?? RHYTHMS.sustain;
+  const grid = meterGrid(meter);
+  const STEPS_PER_BAR = grid.spb;
+  const pattern = chordPattern(settings.rhythm, grid);
   for (const c of chords) {
     const voicing = voiceChord(c, settings.centre, prev);
     prev = voicing;

@@ -1,5 +1,6 @@
 import type { TrackKind } from "../lib/types";
-import { TRACK_KINDS, STEPS_PER_BAR } from "../lib/types";
+import { TRACK_KINDS } from "../lib/types";
+import { stepsPerBar } from "../lib/meter";
 import { useStore } from "../store/useStore";
 import { patchTrack } from "../store/actions";
 import { BASS_PRESETS, DRUM_KITS, POLY_PRESETS } from "../audio/presets";
@@ -21,6 +22,7 @@ export function TrackList() {
 function TrackRow({ kind }: { kind: TrackKind }) {
   const track = useStore((s) => s.project.tracks[kind]);
   const bars = useStore((s) => s.project.bars);
+  const meter = useStore((s) => s.project.meter);
   const selected = useStore((s) => s.selected === kind);
   const pro = useStore((s) => s.pro);
   const select = () => useStore.getState().set({ selected: kind });
@@ -44,7 +46,7 @@ function TrackRow({ kind }: { kind: TrackKind }) {
           onClick={(e) => e.stopPropagation()}
         >⠿ MIDI</span>
       </div>
-      <MiniPreview total={bars * STEPS_PER_BAR} hits={"hits" in track ? track.hits : undefined} notes={"notes" in track ? track.notes : undefined} />
+      <MiniPreview total={bars * stepsPerBar(meter)} hits={"hits" in track ? track.hits : undefined} notes={"notes" in track ? track.notes : undefined} />
       <div className="track-controls" onClick={(e) => e.stopPropagation()}>
         <button className={`tbtn ${track.mute ? "on mute" : ""}`} onClick={() => patchTrack(kind, { mute: !track.mute })} title="Mute: silence this track (M)" aria-pressed={track.mute}>M</button>
         <button className={`tbtn ${track.solo ? "on solo" : ""}`} onClick={() => patchTrack(kind, { solo: !track.solo })} title="Solo: hear only this track" aria-pressed={track.solo}>S</button>

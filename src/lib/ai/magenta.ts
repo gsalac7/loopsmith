@@ -110,37 +110,61 @@ function tile<T extends { start?: number; step?: number }>(items: T[], phraseSte
   return out;
 }
 
+const posOf = (x: { start?: number; step?: number }) => (x.start ?? x.step) as number;
+const withPos = <T extends { start?: number; step?: number }>(x: T, s: number): T => ("start" in x ? { ...x, start: s } : { ...x, step: s });
+
+/**
+ * The models think in 4/4 bars of 16 steps. Map their bars onto the project's meter, bar by bar:
+ * shorter bars (3/4, 6/8, 7/8) keep what fits; longer bars (5/4, 12/8) keep their first 16 steps.
+ */
+function toMeter<T extends { start?: number; step?: number }>(items: T[], spb: number): T[] {
+  if (spb === STEPS_PER_BAR) return items;
+  return items.flatMap((x) => {
+    const p = posOf(x), bar = Math.floor(p / STEPS_PER_BAR), s = p % STEPS_PER_BAR;
+    return s < spb ? [withPos(x, bar * spb + s)] : [];
+  });
+}
+
+/** The reverse: the project's bars squeezed into 16-step bars for the model's input. */
+function toFourFour<T extends { start?: number; step?: number }>(items: T[], spb: number): T[] {
+  if (spb === STEPS_PER_BAR) return items;
+  return items.flatMap((x) => {
+    const p = posOf(x), bar = Math.floor(p / spb), s = p % spb;
+    return s < STEPS_PER_BAR ? [withPos(x, bar * STEPS_PER_BAR + s)] : [];
+  });
+}
+
 // ─── Actions ────────────────────────────────────────────────────────────────
 
-export async function aiDrums(totalSteps: number, temperature: number, current?: DrumHit[], similarity?: number): Promise<DrumHit[]> {
+export async function aiDrums(totalSteps: number, temperature: number, current?: DrumHit[], similarity?: number, spb = STEPS_PER_BAR): Promise<DrumHit[]> {
   const vae = (await loadModel("drumsVae")) as MusicVAE;
   let seq: INoteSequence;
   const phrase = 2 * STEPS_PER_BAR;
   if (current && current.length > 0 && similarity !== undefined) {
     const input = quantized(
-      current.filter((h) => h.step < phrase).map((h) => ({ pitch: DRUM_LANES[h.lane].gm, quantizedStartStep: h.step, quantizedEndStep: h.step + 1, isDrum: true })),
+      toFourFour(current, spb).filter((h) => h.step < phrase).map((h) => ({ pitch: DRUM_LANES[h.lane].gm, quantizedStartStep: h.step, quantizedEndStep: h.step + 1, isDrum: true })),
       phrase,
     );
     [seq] = await vae.similar(input, 1, similarity, temperature);
   } else {
     [seq] = await vae.sample(1, temperature);
   }
-  return tile(seqToHits(seq).map((h) => ({ ...h, vel: h.lane === 0 ? 115 : h.lane === 3 ? 90 : 105 })), phrase, totalSteps);
+  return tile(toMeter(seqToHits(seq).map((h) => ({ ...h, vel: h.lane === 0 ? 115 : h.lane === 3 ? 90 : 105 })), spb), 2 * spb, totalSteps);
 }
 
-export async function aiMelody(totalSteps: number, temperature: number, current?: Note[], similarity?: number): Promise<Note[]> {
+export async function aiMelody(totalSteps: number, temperature: number, current?: Note[], similarity?: number, spb = STEPS_PER_BAR): Promise<Note[]> {
   const vae = (await loadModel("melodyVae")) as MusicVAE;
   const phrase = 2 * STEPS_PER_BAR;
   let seq: INoteSequence;
   if (current && current.length > 0 && similarity !== undefined) {
-    [seq] = await vae.similar(monophonic(current, phrase), 1, similarity, temperature);
+    [seq] = await vae.similar(monophonic(toFourFour(current, spb), phrase), 1, similarity, temperature);
   } else {
     [seq] = await vae.sample(1, temperature);
   }
-  return tile(seqToNotes(seq), phrase, totalSteps);
+  return tile(toMeter(seqToNotes(seq), spb), 2 * spb, totalSteps);
 }
 
-export async function aiTrio(totalSteps: number, temperature: number): Promise<{ melody: Note[]; bass: Note[]; drums: DrumHit[] }> {
+export async function aiTrio(totalSteps: number, temperature: number, spb = STEPS_PER_BAR): Promise<{ melody: Note[]; bass: Note[]; drums: DrumHit[] }> {
   const vae = (await loadModel("trioVae")) as MusicVAE;
   const [seq] = await vae.sample(1, temperature);
   const phrase = 4 * STEPS_PER_BAR;
@@ -148,26 +172,34 @@ export async function aiTrio(totalSteps: number, temperature: number): Promise<{
   const melody = seqToNotes({ notes: (seq.notes ?? []).filter((n) => !n.isDrum && n.instrument === 0) });
   const bass = seqToNotes({ notes: (seq.notes ?? []).filter((n) => !n.isDrum && n.instrument === 1) });
   const drums = seqToHits(seq).map((h) => ({ ...h, vel: 105 }));
-  return { melody: tile(melody, phrase, totalSteps), bass: tile(bass, phrase, totalSteps), drums: tile(drums, phrase, totalSteps) };
+  void phrase;
+  const t = <T extends { start?: number; step?: number }>(x: T[]) => tile(toMeter(x, spb), 4 * spb, totalSteps);
+  return { melody: t(melody), bass: t(bass), drums: t(drums) };
 }
 
-export async function aiContinue(current: Note[], totalSteps: number, temperature: number): Promise<Note[]> {
+export async function aiContinue(current: Note[], totalSteps: number, temperature: number, spb = STEPS_PER_BAR): Promise<Note[]> {
   const rnn = (await loadModel("melodyRnn")) as MusicRNN;
   const seedSteps = STEPS_PER_BAR;
-  const seed = monophonic(current, seedSteps);
-  if ((seed.notes ?? []).length === 0) throw new Error("Put a few notes in bar 1 first — AI Continue builds on them.");
-  const cont = await rnn.continueSequence(seed, Math.max(STEPS_PER_BAR, totalSteps - seedSteps), temperature);
-  return [...seqToNotes(seed), ...seqToNotes(cont, seedSteps)].filter((n) => n.start < totalSteps);
+  const seed = monophonic(toFourFour(current, spb), seedSteps);
+  if ((seed.notes ?? []).length === 0) throw new Error("Put a few notes in bar 1 first. AI Continue builds on them.");
+  const bars = Math.max(1, Math.round(totalSteps / spb));
+  const cont = await rnn.continueSequence(seed, Math.max(STEPS_PER_BAR, (bars - 1) * STEPS_PER_BAR), temperature);
+  const firstBar = current.filter((n) => n.start < spb);
+  return [...firstBar, ...toMeter(seqToNotes(cont, seedSteps), spb)].filter((n) => n.start < totalSteps);
 }
 
-export async function aiImprovise(chords: ChordEvent[], totalSteps: number, temperature: number): Promise<Note[]> {
+export async function aiImprovise(chords: ChordEvent[], totalSteps: number, temperature: number, spb = STEPS_PER_BAR): Promise<Note[]> {
   const rnn = (await loadModel("improvRnn")) as MusicRNN;
-  // One chord symbol per step, so the model hears exactly when your chords change.
-  const names = Array.from({ length: totalSteps + 1 }, (_, s) => {
-    const c = chordAt(chords, Math.max(0, s - 1));
+  const bars = Math.max(1, Math.round(totalSteps / spb));
+  const steps16 = bars * STEPS_PER_BAR;
+  // One chord symbol per (4/4) step, so the model hears exactly when your chords change.
+  const names = Array.from({ length: steps16 + 1 }, (_, s16) => {
+    const s = Math.max(0, s16 - 1);
+    const ours = Math.floor(s / STEPS_PER_BAR) * spb + Math.min(s % STEPS_PER_BAR, spb - 1);
+    const c = chordAt(chords, ours);
     return c ? chordName(c) : "N.C.";
   });
   const seed = quantized([], 1);
-  const seq = await rnn.continueSequence(seed, totalSteps, temperature, names);
-  return seqToNotes(seq).filter((n) => n.start < totalSteps);
+  const seq = await rnn.continueSequence(seed, steps16, temperature, names);
+  return toMeter(seqToNotes(seq), spb).filter((n) => n.start < totalSteps);
 }

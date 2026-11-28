@@ -1,5 +1,8 @@
 import type { ChordEvent, DrumHit, Note, NoteTrackKind, Project, TrackKind } from "../lib/types";
-import { STEPS_PER_BAR, totalSteps } from "../lib/types";
+import { totalSteps } from "../lib/types";
+import { METERS, stepsPerBar } from "../lib/meter";
+
+const meterDesc = (m: string) => `${METERS[m]?.name.toLowerCase()} (${METERS[m]?.desc})`;
 import { createRng, newSeed } from "../lib/rng";
 import { generateAll, generateBest, inspire, regenerateTrack, rerenderChordNotes } from "../lib/generators/genres";
 import { applyCandidate, breed, generateOptions, snapshot } from "../lib/generators/candidates";
@@ -192,7 +195,7 @@ export function transformNotes(kind: NoteTrackKind, op: NoteTransform) {
       right: () => T.shiftNotes(notes, 1, total),
       humanize: () => T.humanizeNotes(notes, rng),
       fit: () => T.fitToScale(notes, p.key, p.scale),
-      repeat: () => T.repeatFirstBar(notes, p.bars),
+      repeat: () => T.repeatFirstBar(notes, p.bars, stepsPerBar(p.meter)),
       clear: () => [],
     };
     return setNotes(p, kind, map[op]());
@@ -210,11 +213,11 @@ export function transformDrums(op: DrumTransform) {
       case "left": return setHits(p, T.shiftHits(hits, -1, total));
       case "right": return setHits(p, T.shiftHits(hits, 1, total));
       case "humanize": return setHits(p, T.humanizeHits(hits, rng));
-      case "repeat": return setHits(p, T.repeatFirstBar(hits, p.bars));
+      case "repeat": return setHits(p, T.repeatFirstBar(hits, p.bars, stepsPerBar(p.meter)));
       case "clear": return setHits(p, []);
       case "fill": {
         const copy = hits.map((h) => ({ ...h }));
-        applyFill(copy, DRUM_GENRES[p.tracks.drums.settings.genre]?.fill ?? "snare", p.bars, rng);
+        applyFill(copy, DRUM_GENRES[p.tracks.drums.settings.genre]?.fill ?? "snare", p.bars, rng, stepsPerBar(p.meter));
         return setHits(p, dedupeHits(copy));
       }
     }
@@ -272,6 +275,41 @@ export function setMood(key: number, scale: string) {
   st().set({ caption: { kind: "all", text: `🎨 Now ${keyText(getProject())}. Everything was moved over, so your ideas are kept.` } });
 }
 
+/**
+ * Change the time signature. Unlocked tracks are rebuilt for the new meter with the same seeds
+ * (same ideas, new feel). Locked tracks keep whatever fits in the new bar length.
+ */
+export function setMeter(meter: string) {
+  const p = getProject();
+  if (meter === p.meter) return;
+  const oldSpb = stepsPerBar(p.meter);
+  const newSpb = stepsPerBar(meter);
+  const keep = <T extends { start?: number; step?: number }>(items: T[]) =>
+    items.flatMap((x) => {
+      const pos = (x.start ?? x.step) as number;
+      const bar = Math.floor(pos / oldSpb), s = pos % oldSpb;
+      if (s >= newSpb) return [];
+      const at = bar * newSpb + s;
+      return ["start" in x ? { ...x, start: at } : { ...x, step: at }];
+    });
+  st().commit((proj) => {
+    let next: Project = { ...proj, meter };
+    // Chords first (bass and melody follow them), then drums (bass can lock to the kick).
+    const t = next.tracks;
+    if (t.chords.locked) {
+      next = { ...next, chords: keep(next.chords).map((c) => ({ ...c, dur: Math.min(c.dur, newSpb) })), tracks: { ...t, chords: { ...t.chords, notes: keep(t.chords.notes) } } };
+    } else next = regenerateTrack(next, "chords", t.chords.seed);
+    for (const k of ["drums", "bass", "melody"] as const) {
+      const tr = next.tracks[k];
+      if (!tr.locked) next = regenerateTrack(next, k, tr.seed);
+      else if (k === "drums") next = setHits(next, keep(next.tracks.drums.hits));
+      else next = setNotes(next, k, keep(next.tracks[k].notes));
+    }
+    return next;
+  });
+  st().set({ chordsDirty: false, caption: { kind: "all", text: `🕒 Now in ${meter}: ${meterDesc(meter)}. Every unlocked track was rebuilt for the new feel with the same ideas.` } });
+}
+
 export function setBars(bars: number) {
   st().commit((p) => resizeProject(p, bars));
 }
@@ -280,7 +318,7 @@ export function resizeProject(p: Project, bars: number): Project {
   {
     if (bars === p.bars) return p;
     const oldTotal = totalSteps(p);
-    const total = bars * STEPS_PER_BAR;
+    const total = bars * stepsPerBar(p.meter);
     const tileNotes = (notes: Note[]) => {
       const out: Note[] = [];
       for (let off = 0; off < total; off += oldTotal) for (const n of notes) if (n.start + off < total) out.push({ ...n, start: n.start + off, dur: Math.min(n.dur, total - n.start - off) });
@@ -346,23 +384,23 @@ export async function runAi(action: AiAction) {
     const melLo = mel.octave - 14, melHi = mel.octave + 14;
     let next: Project | null = null;
     if (action === "drums" || action === "drumsSimilar") {
-      const hits = await ai.aiDrums(total, temp, p.tracks.drums.hits, action === "drumsSimilar" ? 0.8 : undefined);
+      const hits = await ai.aiDrums(total, temp, p.tracks.drums.hits, action === "drumsSimilar" ? 0.8 : undefined, stepsPerBar(p.meter));
       next = setHits(getProject(), dedupeHits(hits));
     } else if (action === "melody") {
-      next = setNotes(getProject(), "melody", intoKey(await ai.aiMelody(total, temp), melLo, melHi));
+      next = setNotes(getProject(), "melody", intoKey(await ai.aiMelody(total, temp, undefined, undefined, stepsPerBar(p.meter)), melLo, melHi));
     } else if (action === "melodySimilar") {
       // Short melodies can decode back to themselves; loosen the similarity until something changes.
       const current = JSON.stringify(p.tracks.melody.notes.map((n) => [n.pitch, n.start]));
       let notes: Note[] = [];
       for (const similarity of [0.7, 0.5, 0.3]) {
-        notes = intoKey(await ai.aiMelody(total, temp, p.tracks.melody.notes, similarity), melLo, melHi);
+        notes = intoKey(await ai.aiMelody(total, temp, p.tracks.melody.notes, similarity, stepsPerBar(p.meter)), melLo, melHi);
         if (JSON.stringify(notes.map((n) => [n.pitch, n.start])) !== current) break;
       }
       next = setNotes(getProject(), "melody", notes);
     } else if (action === "continue") {
-      next = setNotes(getProject(), "melody", intoKey(await ai.aiContinue(p.tracks.melody.notes, total, temp), melLo, melHi));
+      next = setNotes(getProject(), "melody", intoKey(await ai.aiContinue(p.tracks.melody.notes, total, temp, stepsPerBar(p.meter)), melLo, melHi));
     } else if (action === "improvise") {
-      const notes = await ai.aiImprovise(p.chords, total, temp);
+      const notes = await ai.aiImprovise(p.chords, total, temp, stepsPerBar(p.meter));
       next = setNotes(getProject(), "melody", notes.map((n) => {
         let pitch = n.pitch;
         while (pitch < melLo) pitch += 12;
@@ -370,7 +408,7 @@ export async function runAi(action: AiAction) {
         return { ...n, pitch };
       }));
     } else if (action === "trio") {
-      const out = await ai.aiTrio(total, temp);
+      const out = await ai.aiTrio(total, temp, stepsPerBar(p.meter));
       const t = bestTransposition([...out.melody, ...out.bass], p.key, p.scale);
       const shift = (notes: Note[], lo: number, hi: number) => notes.map((n) => {
         let pitch = snapToScale(n.pitch + t, p.key, p.scale);
@@ -426,7 +464,7 @@ export async function exportWav() {
 export async function importMidiFile(file: File, kind: TrackKind) {
   try {
     const data = await file.arrayBuffer();
-    const imported = parseMidi(data, kind === "drums");
+    const imported = parseMidi(data, kind === "drums", getProject().meter);
     if (kind === "drums" ? imported.hits.length === 0 : imported.notes.length === 0) {
       return st().toast("That MIDI file had no usable notes for this track.", "error");
     }

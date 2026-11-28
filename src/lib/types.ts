@@ -1,5 +1,8 @@
 // Core data model. Time is measured in 16th-note steps (16 per bar, 4/4).
 
+import { stepsPerBar } from "./meter";
+
+/** Steps per bar in 4/4. Other meters: see meter.ts (stepsPerBar). */
 export const STEPS_PER_BAR = 16;
 
 export type TrackKind = "drums" | "bass" | "melody" | "chords";
@@ -106,8 +109,9 @@ export interface Project {
   key: number; // pitch class 0..11
   scale: string; // key into SCALES
   bars: number; // 1 | 2 | 4 | 8
+  meter: string; // time signature id, e.g. "4/4", "6/8" (see meter.ts)
   chords: ChordEvent[];
   tracks: Tracks;
 }
 
-export const totalSteps = (p: Pick<Project, "bars">) => p.bars * STEPS_PER_BAR;
+export const totalSteps = (p: Pick<Project, "bars" | "meter">) => p.bars * stepsPerBar(p.meter);

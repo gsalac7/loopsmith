@@ -1,5 +1,5 @@
 import type { TrackKind } from "../lib/types";
-import { STEPS_PER_BAR } from "../lib/types";
+import { stepsPerBar } from "../lib/meter";
 import type { Candidate } from "../lib/generators/candidates";
 import { chordName, noteNamesFor } from "../lib/theory";
 import { MOODS } from "../lib/generators/chords";
@@ -84,7 +84,7 @@ export function OptionsPicker() {
   const pro = useStore((s) => s.pro);
   if (!picker || picker.kind !== selected) return null;
   const names = noteNamesFor(key, scale);
-  const total = bars * STEPS_PER_BAR;
+  const total = bars * stepsPerBar(useStore.getState().project.meter);
   const bred = picker.candidates.some((c) => c.parent);
   const styleNames: Record<string, string> = picker.kind === "bass" ? BASS_STYLES : picker.kind === "melody" ? MELODY_STYLES : {};
   const label = (c: Candidate, i: number) => {

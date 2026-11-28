@@ -1,9 +1,9 @@
 // Musical quality scores used for "generate many, keep the best".
 // Every metric is 0..1 (1 = good). A part's score is the weighted average of its metrics.
 import type { BassSettings, ChordEvent, DrumHit, DrumSettings, MelodySettings, Note } from "../types";
-import { STEPS_PER_BAR } from "../types";
+import { isBeat, meterGrid } from "../meter";
 import { chordAt, chordPcs, inScale, pc } from "../theory";
-import { DRUM_GENRES, LANE } from "./drums";
+import { DRUM_GENRES, LANE, laneProbabilities } from "./drums";
 
 export interface Score {
   total: number; // 0..1
@@ -15,6 +15,7 @@ export interface ScoreContext {
   scale: string;
   chords: ChordEvent[];
   bars: number;
+  meter?: string;
 }
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
@@ -56,9 +57,9 @@ function isChordTone(pitch: number, step: number, chords: ChordEvent[]): boolean
 }
 
 /** Average Jaccard similarity of each bar's onset pattern to bar 1. 1 = every bar has the same rhythm. */
-export function barRepetition(steps: number[], bars: number): number {
+export function barRepetition(steps: number[], bars: number, spb = 16): number {
   if (bars < 2) return 1;
-  const barSet = (b: number) => new Set(steps.filter((s) => Math.floor(s / STEPS_PER_BAR) === b).map((s) => s % STEPS_PER_BAR));
+  const barSet = (b: number) => new Set(steps.filter((s) => Math.floor(s / spb) === b).map((s) => s % spb));
   const first = barSet(0);
   let total = 0;
   for (let b = 1; b < bars; b++) {
@@ -79,7 +80,8 @@ export function scoreMelody(notes: Note[], ctx: ScoreContext, s: MelodySettings,
   const intervals = pitches.slice(1).map((p, i) => p - pitches[i]);
 
   // Strong beats on chord tones: the #1 thing that makes a melody "fit".
-  const strong = line.filter((n) => n.start % 4 === 0);
+  const grid = meterGrid(ctx.meter);
+  const strong = line.filter((n) => isBeat(grid, n.start));
   const chordFit = strong.length ? strong.filter((n) => isChordTone(n.pitch, n.start, ctx.chords)).length / strong.length : 0.5;
 
   // Leaps should be followed by a step back the other way (gap-fill), like singable melodies.
@@ -104,7 +106,7 @@ export function scoreMelody(notes: Note[], ctx: ScoreContext, s: MelodySettings,
   const contour = (peaks <= 2 ? 1 : peaks <= 4 ? 0.6 : 0.2) * near(span, Math.min(s.range, 12), 9);
 
   // Catchy = the rhythm repeats across bars about as much as the Repetition slider asks.
-  const catchy = s.style === "arp" || s.style === "counter" ? 1 : near(barRepetition(line.map((n) => n.start), ctx.bars), 0.35 + s.repetition * 0.55, 0.5);
+  const catchy = s.style === "arp" || s.style === "counter" ? 1 : near(barRepetition(line.map((n) => n.start), ctx.bars, grid.spb), 0.35 + s.repetition * 0.55, 0.5);
 
   // Density close to what the slider asks for.
   const perBar = line.length / ctx.bars;
@@ -192,7 +194,7 @@ export function scoreBass(notes: Note[], ctx: ScoreContext, s: BassSettings, kic
   const voiceLeading = approaches ? smooth / approaches : 1;
 
   // Bass grooves repeat.
-  const groove = near(barRepetition(line.map((n) => n.start), ctx.bars), s.style === "walking" ? 1 : 0.75, 0.5);
+  const groove = near(barRepetition(line.map((n) => n.start), ctx.bars, meterGrid(ctx.meter).spb), s.style === "walking" ? 1 : 0.75, 0.5);
   // Styles whose rhythm is fixed by design (or by the kick) are not judged on density.
   const density = ["pulse", "walking", "followKick", "house", "reggaeton"].includes(s.style) ? 1 : near(line.length / ctx.bars, 2 + s.density * 6, 5);
   const inKey = s.style === "walking" ? 1 : line.filter((n) => fits(n.pitch, n.start, ctx)).length / line.length;
@@ -210,22 +212,19 @@ export function scoreBass(notes: Note[], ctx: ScoreContext, s: BassSettings, kic
 // ─── Drums ──────────────────────────────────────────────────────────────────
 
 /** Expected hits per bar for a genre at a complexity, mirroring the generator's probabilities. */
-function expectedHitsPerBar(s: DrumSettings): number {
-  const def = DRUM_GENRES[s.genre];
+function expectedHitsPerBar(s: DrumSettings, meter?: string): number {
   const boost = 0.45 + s.complexity * 1.1;
   let total = 0;
-  for (const pattern of Object.values(def.lanes)) {
-    for (const ch of pattern ?? "") {
-      if (ch === ".") continue;
-      const p = Number(ch) / 9;
-      total += p >= 1 ? 1 : Math.min(0.95, p * boost);
-    }
+  for (const lane of laneProbabilities(DRUM_GENRES[s.genre], meterGrid(meter))) {
+    for (const p of lane) if (p > 0) total += p >= 1 ? 1 : Math.min(0.95, p * boost);
   }
   return total;
 }
 
-export function scoreDrums(hits: DrumHit[], ctx: Pick<ScoreContext, "bars">, s: DrumSettings): Score {
+export function scoreDrums(hits: DrumHit[], ctx: Pick<ScoreContext, "bars" | "meter">, s: DrumSettings): Score {
   if (hits.length === 0) return { total: 0, metrics: {} };
+  const grid = meterGrid(ctx.meter);
+  const STEPS_PER_BAR = grid.spb;
   const kicks = hits.filter((h) => h.lane === LANE.kick);
   const backbeat = hits.filter((h) => h.lane === LANE.snare || h.lane === LANE.clap);
 
@@ -240,16 +239,16 @@ export function scoreDrums(hits: DrumHit[], ctx: Pick<ScoreContext, "bars">, s: 
   // No machine-gun kicks (3+ in a row) outside fills.
   let runs = 0;
   const kickSteps = new Set(kicks.map((k) => k.step));
-  for (const k of kickSteps) if (kickSteps.has(k + 1) && kickSteps.has(k + 2) && k % STEPS_PER_BAR < 12) runs++;
+  for (const k of kickSteps) if (kickSteps.has(k + 1) && kickSteps.has(k + 2) && k % STEPS_PER_BAR < STEPS_PER_BAR - 4) runs++;
   const kickFlow = runs === 0 ? 1 : runs === 1 ? 0.5 : 0.1;
 
   // Some syncopation (kicks off the beat) gives bounce; too much loses the pulse.
-  const offbeat = kicks.length ? kicks.filter((k) => k.step % 4 !== 0).length / kicks.length : 0;
+  const offbeat = kicks.length ? kicks.filter((k) => !isBeat(grid, k.step)).length / kicks.length : 0;
   const fourOnFloor = s.genre === "house" || s.genre === "techno" || s.genre === "reggaeton";
   const bounce = fourOnFloor ? 1 : near(offbeat, 0.45, 0.45);
 
-  const density = near(hits.length / ctx.bars, expectedHitsPerBar(s), Math.max(4, expectedHitsPerBar(s) * 0.5));
-  const consistency = near(barRepetition(hits.filter((h) => h.lane <= LANE.clap).map((h) => h.step), ctx.bars), 1 - s.variation * 0.45, 0.45);
+  const density = near(hits.length / ctx.bars, expectedHitsPerBar(s, ctx.meter), Math.max(4, expectedHitsPerBar(s, ctx.meter) * 0.5));
+  const consistency = near(barRepetition(hits.filter((h) => h.lane <= LANE.clap).map((h) => h.step), ctx.bars, STEPS_PER_BAR), 1 - s.variation * 0.45, 0.45);
 
   return combine([
     ["Downbeat", anchor, 1.5],

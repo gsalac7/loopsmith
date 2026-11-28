@@ -114,6 +114,7 @@ export function createDefaultProject(): Project {
     key: 9, // A
     scale: "minor",
     bars: 4,
+    meter: "4/4",
     chords: [],
     tracks: {
       drums: { preset: "synth808", volume: 0.8, mute: false, solo: false, locked: false, reverb: 0.05, delay: 0, seed: 1, hits: [], settings: { genre: "trap", complexity: 0.5, variation: 0.3, fills: true } },
@@ -131,14 +132,14 @@ export function regenerateTrack(p: Project, kind: TrackKind, seed: number): Proj
   const t = p.tracks;
   switch (kind) {
     case "drums":
-      return { ...p, tracks: { ...t, drums: { ...t.drums, seed, hits: generateDrums(t.drums.settings, p.bars, rng) } } };
+      return { ...p, tracks: { ...t, drums: { ...t.drums, seed, hits: generateDrums(t.drums.settings, p.bars, rng, p.meter) } } };
     case "bass":
-      return { ...p, tracks: { ...t, bass: { ...t.bass, seed, notes: generateBass(p.key, p.scale, p.chords, p.bars, kickSteps(t.drums.hits), t.bass.settings, rng) } } };
+      return { ...p, tracks: { ...t, bass: { ...t.bass, seed, notes: generateBass(p.key, p.scale, p.chords, p.bars, kickSteps(t.drums.hits), t.bass.settings, rng, p.meter) } } };
     case "melody":
-      return { ...p, tracks: { ...t, melody: { ...t.melody, seed, notes: generateMelody(p.key, p.scale, p.chords, p.bars, t.melody.settings, rng) } } };
+      return { ...p, tracks: { ...t, melody: { ...t.melody, seed, notes: generateMelody(p.key, p.scale, p.chords, p.bars, t.melody.settings, rng, p.meter) } } };
     case "chords": {
-      const chords = generateProgression(p.key, p.scale, p.bars, t.chords.settings, rng);
-      return { ...p, chords, tracks: { ...t, chords: { ...t.chords, seed, notes: renderChordNotes(chords, t.chords.settings, rng) } } };
+      const chords = generateProgression(p.key, p.scale, p.bars, t.chords.settings, rng, p.meter);
+      return { ...p, chords, tracks: { ...t, chords: { ...t.chords, seed, notes: renderChordNotes(chords, t.chords.settings, rng, p.meter) } } };
     }
   }
 }
@@ -146,7 +147,7 @@ export function regenerateTrack(p: Project, kind: TrackKind, seed: number): Proj
 /** Re-render chord notes from the (possibly hand-edited) chord events, keeping the progression. */
 export function rerenderChordNotes(p: Project): Project {
   const t = p.tracks;
-  return { ...p, tracks: { ...t, chords: { ...t.chords, notes: renderChordNotes(p.chords, t.chords.settings, createRng(t.chords.seed)) } } };
+  return { ...p, tracks: { ...t, chords: { ...t.chords, notes: renderChordNotes(p.chords, t.chords.settings, createRng(t.chords.seed), p.meter) } } };
 }
 
 /**
@@ -196,7 +197,7 @@ export const TRIES: Record<TrackKind, number> = { drums: 32, bass: 40, melody: 6
 
 /** Score a track in the context of the rest of the project (chords, kick, bass). */
 export function scoreTrack(p: Project, kind: TrackKind): Score {
-  const ctx = { key: p.key, scale: p.scale, chords: p.chords, bars: p.bars };
+  const ctx = { key: p.key, scale: p.scale, chords: p.chords, bars: p.bars, meter: p.meter };
   const t = p.tracks;
   switch (kind) {
     case "drums": return scoreDrums(t.drums.hits, ctx, t.drums.settings);

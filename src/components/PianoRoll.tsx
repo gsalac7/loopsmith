@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type { Note, NoteTrackKind, Project } from "../lib/types";
-import { STEPS_PER_BAR } from "../lib/types";
+import { stepsPerBar } from "../lib/meter";
 import { chordPcs, fittingPcs, inScale, isBlackKey, noteName, noteNamesFor, pc } from "../lib/theory";
 import { useStore } from "../store/useStore";
 import { setNotes } from "../store/actions";
 import { engine } from "../audio/engine";
 import { useElementSize } from "./useElementSize";
-import { Playhead, StepRuler } from "./DrumGrid";
+import { BeatLines, Playhead, StepRuler } from "./DrumGrid";
 import { ChordStrip } from "./ChordStrip";
 
 const LABEL_W = 52;
@@ -31,13 +31,14 @@ interface Drag {
 export function PianoRoll({ kind }: { kind: NoteTrackKind }) {
   const notes = useStore((s) => s.project.tracks[kind].notes);
   const bars = useStore((s) => s.project.bars);
+  const meter = useStore((s) => s.project.meter);
   const key = useStore((s) => s.project.key);
   const scale = useStore((s) => s.project.scale);
   const chords = useStore((s) => s.project.chords);
   const fold = useStore((s) => s.foldScale);
   const pro = useStore((s) => s.pro);
   const drawLen = useStore((s) => s.drawLen[kind]);
-  const total = bars * STEPS_PER_BAR;
+  const total = bars * stepsPerBar(meter);
 
   const [wrapRef, { width, height }] = useElementSize<HTMLDivElement>();
   const cellW = Math.max(12, Math.min(44, Math.floor((width - LABEL_W - 8) / total)));
@@ -189,7 +190,7 @@ export function PianoRoll({ kind }: { kind: NoteTrackKind }) {
       <div className="grid-scroll roll-scroll" ref={scrollRef}>
         <div className="roll-inner" style={{ width: LABEL_W + gridW }}>
           <div className="roll-sticky">
-            <StepRuler total={total} cellW={cellW} labelW={LABEL_W} />
+            <StepRuler bars={bars} meter={meter} cellW={cellW} labelW={LABEL_W} />
             <ChordStrip cellW={cellW} labelW={LABEL_W} />
           </div>
           <div className="roll-body" style={{ height: gridH }}>
@@ -224,7 +225,7 @@ export function PianoRoll({ kind }: { kind: NoteTrackKind }) {
                     style={{ left: c.start * cellW, width: c.dur * cellW, top: i * rowH, height: rowH }} />
                 ) : null));
               })}
-              <div className="gridlines" style={{ ["--cw" as string]: `${cellW}px` }} />
+              <BeatLines bars={bars} meter={meter} cellW={cellW} />
               {notes.map((n, i) => (
                 <div
                   key={i}

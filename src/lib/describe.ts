@@ -1,6 +1,6 @@
 // Plain-English captions that explain what was just generated, for people who don't read music.
 import type { Project, TrackKind } from "./types";
-import { STEPS_PER_BAR } from "./types";
+import { isBeat, meterGrid, METERS } from "./meter";
 import { chordAt, chordName, chordPcs, noteNamesFor, pc, scaleDef } from "./theory";
 import { DRUM_GENRES, kickSteps, LANE } from "./generators/drums";
 import { BASS_STYLES } from "./generators/bass";
@@ -38,8 +38,9 @@ export function describeTrack(p: Project, kind: TrackKind): string {
       const t = p.tracks.drums;
       const genre = DRUM_GENRES[t.settings.genre]?.name ?? "custom";
       const rolls = t.hits.some((h) => (h.ratchet ?? 1) > 1);
-      const lastBar = (bars - 1) * STEPS_PER_BAR;
-      const fill = bars > 1 && t.hits.some((h) => h.step >= lastBar + 12 && (h.lane === LANE.snare || h.lane >= LANE.tomLow));
+      const spbD = meterGrid(p.meter).spb;
+      const lastBar = (bars - 1) * spbD;
+      const fill = bars > 1 && t.hits.some((h) => h.step >= lastBar + spbD - 4 && (h.lane === LANE.snare || h.lane >= LANE.tomLow));
       const parts = [`${genre} groove with ${perBar(t.hits.length, bars, "hits")}`];
       if (rolls) parts.push("hi-hat rolls");
       if (fill) parts.push("a fill at the end to lead back in");
@@ -65,14 +66,14 @@ export function describeTrack(p: Project, kind: TrackKind): string {
       const t = p.tracks.melody;
       if (t.notes.length === 0) return "🎹 The melody is empty. Hit Generate or draw some notes.";
       const style = MELODY_STYLES[t.settings.style] ?? "Melody";
-      const repeats = barRepetition(t.notes.map((n) => n.start), bars) > 0.55;
+      const repeats = barRepetition(t.notes.map((n) => n.start), bars, meterGrid(p.meter).spb) > 0.55;
       const sorted = [...t.notes].sort((a, b) => a.start - b.start);
       const last = sorted[sorted.length - 1];
       const lastChord = chordAt(p.chords, last.start);
       const endsHome = lastChord && pc(last.pitch) === lastChord.root;
       const onChord = p.chords.length
-        ? sorted.filter((n) => n.start % 4 === 0).filter((n) => { const c = chordAt(p.chords, n.start); return !c || chordPcs(c).includes(pc(n.pitch)); }).length /
-          Math.max(1, sorted.filter((n) => n.start % 4 === 0).length)
+        ? sorted.filter((n) => isBeat(meterGrid(p.meter), n.start)).filter((n) => { const c = chordAt(p.chords, n.start); return !c || chordPcs(c).includes(pc(n.pitch)); }).length /
+          Math.max(1, sorted.filter((n) => isBeat(meterGrid(p.meter), n.start)).length)
         : 0;
       const parts = [`${style} with ${perBar(t.notes.length, bars, "notes")}`];
       if (t.settings.style !== "arp" && t.settings.style !== "counter") parts.push(repeats ? "repeats a phrase so it sticks in your head" : "keeps evolving instead of repeating");
@@ -89,5 +90,6 @@ export function describeTrack(p: Project, kind: TrackKind): string {
 }
 
 export function describeLoop(p: Project): string {
-  return `✨ New ${p.genre ? p.name.replace(/ idea$/, "") : ""} loop at ${p.bpm} BPM, ${keyText(p)}, chords ${progressionText(p)}. Lock 🔒 the tracks you like and hit Inspire again for the rest.`;
+  const meter = p.meter && p.meter !== "4/4" ? ` in ${p.meter} (${METERS[p.meter]?.name.toLowerCase()})` : "";
+  return `✨ New ${p.genre ? p.name.replace(/ idea$/, "") : ""} loop at ${p.bpm} BPM${meter}, ${keyText(p)}, chords ${progressionText(p)}. Lock 🔒 the tracks you like and hit Inspire again for the rest.`;
 }

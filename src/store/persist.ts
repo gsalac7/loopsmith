@@ -8,12 +8,17 @@ function isProject(x: unknown): x is Project {
   return !!p && p.version === 1 && typeof p.bpm === "number" && !!p.tracks?.drums && Array.isArray(p.chords);
 }
 
+/** Fill fields added in later versions so older saves keep working. */
+function withDefaults(p: Project): Project {
+  return { ...p, meter: p.meter ?? "4/4" };
+}
+
 export function loadProject(): Project | null {
   try {
     const raw = localStorage.getItem(PROJECT_KEY);
     if (!raw) return null;
     const p = JSON.parse(raw);
-    return isProject(p) ? p : null;
+    return isProject(p) ? withDefaults(p) : null;
   } catch {
     return null;
   }
@@ -41,7 +46,7 @@ export function loadBank(): BankEntry[] {
   try {
     const raw = localStorage.getItem(BANK_KEY);
     const list = raw ? JSON.parse(raw) : [];
-    return Array.isArray(list) ? list.filter((e) => isProject(e?.project)) : [];
+    return Array.isArray(list) ? list.filter((e) => isProject(e?.project)).map((e) => ({ ...e, project: withDefaults(e.project) })) : [];
   } catch {
     return [];
   }

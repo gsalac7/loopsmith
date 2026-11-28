@@ -243,12 +243,12 @@ input[type="range"] { accent-color: var(--c, var(--accent)); height: 18px; curso
 .ctone.croot { background: color-mix(in srgb, var(--chords) 16%, transparent); }
 .gridlines {
   position: absolute; inset: 0; pointer-events: none;
-  background-image:
-    linear-gradient(to right, #ffffff30 1px, transparent 1px),
-    linear-gradient(to right, #ffffff14 1px, transparent 1px),
-    linear-gradient(to right, #ffffff07 1px, transparent 1px);
-  background-size: calc(var(--cw) * 16) 100%, calc(var(--cw) * 4) 100%, var(--cw) 100%;
+  background-image: linear-gradient(to right, #ffffff07 1px, transparent 1px);
+  background-size: var(--cw) 100%;
 }
+.gridlines i { position: absolute; top: 0; bottom: 0; width: 1px; }
+.gridlines .beat-line { background: #ffffff14; }
+.gridlines .bar-line { background: #ffffff30; }
 .note {
   position: absolute; border-radius: 4px; background: var(--c); pointer-events: none;
   box-shadow: 0 0 0 1px #0007, 0 0 12px color-mix(in srgb, var(--c) 40%, transparent);
@@ -454,3 +454,5 @@ input[type="range"] { accent-color: var(--c, var(--accent)); height: 18px; curso
 .genre-card:hover { border-color: var(--accent); transform: translateY(-2px); }
 .genre-emoji { font-size: 24px; }
 .link-btn.center { align-self: center; font-size: 12px; }
+
+.topbar select.meter-select { max-width: 122px; }

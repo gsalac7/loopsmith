@@ -1,6 +1,6 @@
 import type { Rng } from "../rng";
 import type { DrumGenre, DrumHit, DrumSettings } from "../types";
-import { STEPS_PER_BAR } from "../types";
+import { mapFrom44, meterGrid, type Grid } from "../meter";
 
 export const DRUM_LANES = [
   { id: "kick", name: "Kick", gm: 36 },
@@ -165,27 +165,35 @@ const BASE_VEL: Record<number, number> = {
   [LANE.openhat]: 85, [LANE.ride]: 80, [LANE.tomLow]: 100, [LANE.tomMid]: 100, [LANE.tomHigh]: 100,
 };
 
-function laneProbabilities(def: GenreDef): number[][] {
+/** Per-lane hit probabilities for one bar, with the 4/4 genre pattern mapped onto the meter. */
+export function laneProbabilities(def: GenreDef, grid: Grid = meterGrid("4/4")): number[][] {
+  // Which 4/4 beat carries this genre's snare/clap (2 = half-time trap feel), so it survives the mapping.
+  const backbeatLanes = [def.lanes.snare ?? "", def.lanes.clap ?? ""];
+  const backbeat = [1, 2, 3].find((beat) => backbeatLanes.some((p) => p[beat * 4] === "9")) ?? 1;
   return DRUM_LANES.map((lane) => {
     const pattern = def.lanes[lane.id as keyof typeof LANE] ?? "";
-    return Array.from({ length: STEPS_PER_BAR }, (_, i) => {
+    const bar44 = Array.from({ length: 16 }, (_, i) => {
       const ch = pattern[i] ?? ".";
       return ch === "." ? 0 : Number(ch) / 9;
     });
+    return mapFrom44(bar44, grid, backbeat);
   });
 }
 
-function velocityFor(lane: number, step: number, rng: Rng): number {
+function velocityFor(lane: number, step: number, rng: Rng, grid: Grid): number {
   const base = BASE_VEL[lane] ?? 100;
-  const accent = step % 4 === 0 ? 8 : step % 2 === 0 ? 0 : -14;
+  const w = grid.weights[step % grid.spb];
+  const accent = w >= 0.75 ? 8 : w >= 0.45 ? 0 : -14;
   return clampVel(base + accent + rng.int(-6, 6));
 }
 
 const clampVel = (v: number) => Math.max(20, Math.min(127, Math.round(v)));
 
-export function generateDrums(settings: DrumSettings, bars: number, rng: Rng): DrumHit[] {
+export function generateDrums(settings: DrumSettings, bars: number, rng: Rng, meter = "4/4"): DrumHit[] {
   const def = DRUM_GENRES[settings.genre] ?? DRUM_GENRES.trap;
-  const probs = laneProbabilities(def);
+  const grid = meterGrid(meter);
+  const spb = grid.spb;
+  const probs = laneProbabilities(def, grid);
   const boost = 0.45 + settings.complexity * 1.1; // scales the optional hits
 
   const sampleBar = (): DrumHit[] => {
@@ -194,7 +202,7 @@ export function generateDrums(settings: DrumSettings, bars: number, rng: Rng): D
       laneProbs.forEach((p, step) => {
         const prob = p >= 1 ? 1 : Math.min(0.95, p * boost);
         if (prob > 0 && rng.chance(prob)) {
-          const hit: DrumHit = { lane, step, vel: velocityFor(lane, step, rng) };
+          const hit: DrumHit = { lane, step, vel: velocityFor(lane, step, rng, grid) };
           if (lane === LANE.hihat && def.hatRolls && rng.chance(def.hatRolls * (0.4 + settings.complexity))) {
             hit.ratchet = rng.pick(def.rollSizes ?? [2]);
           }
@@ -214,7 +222,7 @@ export function generateDrums(settings: DrumSettings, bars: number, rng: Rng): D
       const fresh = sampleBar();
       bar = [];
       for (let lane = 0; lane < DRUM_LANES.length; lane++) {
-        for (let step = 0; step < STEPS_PER_BAR; step++) {
+        for (let step = 0; step < spb; step++) {
           const p = probs[lane][step];
           const source = p < 1 && p > 0 && rng.chance(settings.variation * 0.6) ? fresh : barA;
           const hit = source.find((h) => h.lane === lane && h.step === step);
@@ -222,16 +230,16 @@ export function generateDrums(settings: DrumSettings, bars: number, rng: Rng): D
         }
       }
     }
-    for (const h of bar) out.push({ ...h, step: h.step + b * STEPS_PER_BAR });
+    for (const h of bar) out.push({ ...h, step: h.step + b * spb });
   }
 
-  if (settings.fills && bars >= 2) applyFill(out, def.fill, bars, rng);
+  if (settings.fills && bars >= 2) applyFill(out, def.fill, bars, rng, spb);
   return dedupeHits(out);
 }
 
 /** Replace the end of the last bar with a fill. */
-export function applyFill(hits: DrumHit[], kind: GenreDef["fill"], bars: number, rng: Rng): void {
-  const end = bars * STEPS_PER_BAR;
+export function applyFill(hits: DrumHit[], kind: GenreDef["fill"], bars: number, rng: Rng, spb = 16): void {
+  const end = bars * spb;
   const from = end - (rng.chance(0.5) ? 4 : 2);
   const removeLanes: number[] = kind === "hats" ? [LANE.openhat] : [LANE.hihat, LANE.openhat, LANE.ride];
   for (let i = hits.length - 1; i >= 0; i--) {

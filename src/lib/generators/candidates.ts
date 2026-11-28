@@ -124,7 +124,7 @@ export function breed(p: Project, kind: TrackKind, parent: Candidate, rng: Rng, 
     const amount = rng.range(0.12, 0.38);
     let child: Project;
     if (kind === "drums") {
-      child = applyCandidate(base, kind, { ...parent, hits: mutateHits(parent.hits ?? [], amount, total, rng) });
+      child = applyCandidate(base, kind, { ...parent, hits: mutateHits(parent.hits ?? [], amount, total, rng, p.meter) });
     } else if (kind === "chords") {
       // Swap one chord for another chord in the key, then re-voice.
       const chords = [...(parent.chords ?? [])];
@@ -132,10 +132,10 @@ export function breed(p: Project, kind: TrackKind, parent: Candidate, rng: Rng, 
       const idx = rng.int(0, chords.length - 1);
       const degrees = scaleDef(p.scale).chordParent ? 7 : scaleDef(p.scale).intervals.length;
       chords[idx] = { ...chords[idx], ...diatonicChord(p.key, p.scale, rng.int(0, degrees - 1), p.tracks.chords.settings.ext) };
-      const notes = renderChordNotes(chords, p.tracks.chords.settings, rng);
+      const notes = renderChordNotes(chords, p.tracks.chords.settings, rng, p.meter);
       child = applyCandidate(base, kind, { ...parent, chords, notes });
     } else {
-      const notes = mutateNotes(parent.notes ?? [], amount, p.key, p.scale, p.chords, total, rng);
+      const notes = mutateNotes(parent.notes ?? [], amount, p.key, p.scale, p.chords, total, rng, p.meter);
       child = applyCandidate(base, kind, { ...parent, notes });
     }
     const c = extract(child, kind);

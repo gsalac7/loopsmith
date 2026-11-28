@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { DrumHit, Project } from "../lib/types";
-import { STEPS_PER_BAR } from "../lib/types";
+import { beatOf, isBeat, meterGrid } from "../lib/meter";
 import { DRUM_LANES } from "../lib/generators/drums";
 import { usePlayhead, useStore } from "../store/useStore";
 import { setHits } from "../store/actions";
@@ -16,7 +16,9 @@ const LABEL_W = 92;
 export function DrumGrid() {
   const hits = useStore((s) => s.project.tracks.drums.hits);
   const bars = useStore((s) => s.project.bars);
-  const total = bars * STEPS_PER_BAR;
+  const meter = useStore((s) => s.project.meter);
+  const grid = meterGrid(meter);
+  const total = bars * grid.spb;
   const [wrapRef, { width, height }] = useElementSize<HTMLDivElement>();
   const cellW = Math.max(16, Math.min(44, Math.floor((width - LABEL_W - 8) / total)));
   // Rows grow to fill the panel (minus ruler, hint and a horizontal scrollbar's worth).
@@ -73,7 +75,7 @@ export function DrumGrid() {
     <div className="drumgrid" ref={wrapRef}>
       <div className="grid-scroll">
         <div className="drum-rows" style={{ width: LABEL_W + total * cellW }}>
-          <StepRuler total={total} cellW={cellW} labelW={LABEL_W} />
+          <StepRuler bars={bars} meter={meter} cellW={cellW} labelW={LABEL_W} />
           {DRUM_LANES.map((lane, li) => (
             <div className="drum-row" key={lane.id} style={{ height: rowH }}>
               <button className="lane-label" style={{ width: LABEL_W }} onClick={() => engine.audition("drums", li, 110)} title="Click to hear">
@@ -81,7 +83,8 @@ export function DrumGrid() {
               </button>
               {Array.from({ length: total }, (_, step) => {
                 const h = byCell.get(`${li}:${step}`);
-                const cls = ["cell", step % 4 === 0 ? "beat" : "", step % STEPS_PER_BAR === 0 ? "bar" : "", Math.floor(step / 4) % 2 ? "alt" : "", h ? "on" : ""].join(" ");
+                const pos = step % grid.spb;
+                const cls = ["cell", isBeat(grid, step) ? "beat" : "", pos === 0 ? "bar" : "", beatOf(grid, pos).beat % 2 ? "alt" : "", h ? "on" : ""].join(" ");
                 return (
                   <button
                     key={step}
@@ -111,14 +114,30 @@ export function DrumGrid() {
   );
 }
 
-export function StepRuler({ total, cellW, labelW }: { total: number; cellW: number; labelW: number }) {
+/** Bar and beat numbers, following the meter's beat grouping (e.g. 7/8 = 2+2+3). */
+export function StepRuler({ bars, meter, cellW, labelW }: { bars: number; meter: string; cellW: number; labelW: number }) {
+  const grid = meterGrid(meter);
   return (
     <div className="ruler" style={{ paddingLeft: labelW }}>
-      {Array.from({ length: total / 4 }, (_, beat) => (
-        <span key={beat} className={beat % 4 === 0 ? "bar" : ""} style={{ width: cellW * 4 }}>
-          {beat % 4 === 0 ? beat / 4 + 1 : `·${(beat % 4) + 1}`}
-        </span>
-      ))}
+      {Array.from({ length: bars }, (_, bar) =>
+        grid.meter.beats.map((len, beat) => (
+          <span key={`${bar}-${beat}`} className={beat === 0 ? "bar" : ""} style={{ width: cellW * len }}>
+            {beat === 0 ? bar + 1 : `·${beat + 1}`}
+          </span>
+        )),
+      )}
+    </div>
+  );
+}
+
+/** Bar and beat lines over a grid, positioned from the meter (CSS gradients can't do 2+2+3). */
+export function BeatLines({ bars, meter, cellW }: { bars: number; meter: string; cellW: number }) {
+  const grid = meterGrid(meter);
+  const lines: { x: number; bar: boolean }[] = [];
+  for (let b = 0; b < bars; b++) grid.beatStarts.forEach((s, i) => lines.push({ x: (b * grid.spb + s) * cellW, bar: i === 0 }));
+  return (
+    <div className="gridlines" style={{ ["--cw" as string]: `${cellW}px` }} aria-hidden>
+      {lines.map((l) => <i key={l.x} className={l.bar ? "bar-line" : "beat-line"} style={{ left: l.x }} />)}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { Midi } from "@tonejs/midi";
 import type { DrumHit, Note, Project, TrackKind } from "./types";
-import { STEPS_PER_BAR, totalSteps } from "./types";
+import { totalSteps } from "./types";
+import { meterGrid } from "./meter";
 import { DRUM_LANES, gmToLane } from "./generators/drums";
 
 const TRACK_NAMES: Record<TrackKind, string> = { drums: "Drums", bass: "Bass", melody: "Melody", chords: "Chords" };
@@ -37,7 +38,8 @@ function addTrack(midi: Midi, p: Project, kind: TrackKind) {
 export function projectToMidi(p: Project, kinds: TrackKind[]): Uint8Array {
   const midi = new Midi();
   midi.header.setTempo(p.bpm);
-  midi.header.timeSignatures.push({ ticks: 0, timeSignature: [4, 4] });
+  const m = meterGrid(p.meter).meter;
+  midi.header.timeSignatures.push({ ticks: 0, timeSignature: [m.num, m.den] });
   midi.header.name = p.name;
   for (const k of kinds) addTrack(midi, p, k);
   return midi.toArray();
@@ -85,8 +87,9 @@ export interface ImportedMidi {
   bpm?: number;
 }
 
-/** Parse a MIDI file and quantize to the 16th grid. Max 8 bars. */
-export function parseMidi(data: ArrayBuffer, asDrums: boolean): ImportedMidi {
+/** Parse a MIDI file and quantize to the 16th grid. Max 8 bars of the given meter. */
+export function parseMidi(data: ArrayBuffer, asDrums: boolean, meter = "4/4"): ImportedMidi {
+  const STEPS_PER_BAR = meterGrid(meter).spb;
   const midi = new Midi(data);
   const bpm = midi.header.tempos[0]?.bpm;
   const ppq = midi.header.ppq;
