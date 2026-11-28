@@ -299,6 +299,28 @@ input[type="range"] { accent-color: var(--c, var(--accent)); height: 18px; curso
 .ready-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); position: absolute; top: 5px; right: 5px; }
 @keyframes pulse { 50% { opacity: 0.5; } }
 
+/* Options picker */
+.options-btn { width: 100%; border-style: dashed; border-color: color-mix(in srgb, var(--c) 50%, var(--line-2)); }
+.picker { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: var(--radius); border: 1px solid color-mix(in srgb, var(--c) 45%, var(--line-2)); background: color-mix(in srgb, var(--c) 6%, var(--panel-2)); }
+.picker-head { display: flex; align-items: center; justify-content: space-between; }
+.picker-head h3 { font-size: 12px; }
+.picker-head h3 span { color: var(--faint); font-weight: 400; }
+.link-btn { border: 0; background: none; color: var(--muted); font-size: 11px; padding: 2px 4px; border-radius: 4px; }
+.link-btn:hover { color: var(--c); }
+.option-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.option { display: flex; flex-direction: column; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel); overflow: hidden; }
+.option.active { border-color: var(--c); box-shadow: 0 0 0 1px var(--c), 0 0 16px color-mix(in srgb, var(--c) 30%, transparent); }
+.option-main { border: 0; background: none; padding: 6px; display: flex; flex-direction: column; gap: 4px; text-align: left; }
+.option-main:hover { background: #ffffff08; }
+.option-mini { height: 30px; }
+.option-meta { display: flex; justify-content: space-between; align-items: center; }
+.option-label { font-size: 11px; font-weight: 600; }
+.score { font: 700 11px var(--mono); color: #0b0c10; background: var(--c); border-radius: 4px; padding: 0 5px; }
+.option-desc { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.breed { border-top: 1px solid var(--line); border-radius: 0; padding: 4px; }
+.picker-actions { display: flex; gap: 6px; }
+.picker-actions .btn { flex: 1; }
+
 /* Keyboard bar */
 .keyboardbar { display: grid; grid-template-columns: 236px 1fr; gap: 0; background: var(--panel); border-top: 1px solid var(--line); height: 96px; }
 .kb-controls { padding: 10px; display: flex; flex-direction: column; justify-content: center; gap: 8px; border-right: 1px solid var(--line); min-width: 0; }

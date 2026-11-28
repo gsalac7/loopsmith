@@ -7,6 +7,7 @@ import { generateDrums, kickSteps } from "./drums";
 import { generateBass } from "./bass";
 import { generateMelody } from "./melody";
 import { generateProgression, renderChordNotes } from "./chords";
+import { scoreBass, scoreChords, scoreDrums, scoreMelody, type Score } from "./scoring";
 
 export interface GenrePreset {
   name: string;
@@ -183,7 +184,41 @@ export function generateAll(p: Project, rng: Rng, respectLocks: boolean): Projec
   let next = p;
   for (const kind of ["chords", "drums", "bass", "melody"] as TrackKind[]) {
     if (respectLocks && next.tracks[kind].locked) continue;
-    next = regenerateTrack(next, kind, rng.int(1, 2 ** 31 - 1));
+    next = generateBest(next, kind, rng);
   }
   return next;
+}
+
+// ─── Generate many, keep the best ───────────────────────────────────────────
+
+/** How many candidates to try per Generate. Each takes well under a millisecond. */
+export const TRIES: Record<TrackKind, number> = { drums: 32, bass: 40, melody: 60, chords: 12 };
+
+/** Score a track in the context of the rest of the project (chords, kick, bass). */
+export function scoreTrack(p: Project, kind: TrackKind): Score {
+  const ctx = { key: p.key, scale: p.scale, chords: p.chords, bars: p.bars };
+  const t = p.tracks;
+  switch (kind) {
+    case "drums": return scoreDrums(t.drums.hits, ctx, t.drums.settings);
+    case "bass": return scoreBass(t.bass.notes, ctx, t.bass.settings, kickSteps(t.drums.hits));
+    case "melody": return scoreMelody(t.melody.notes, ctx, t.melody.settings, t.bass.notes);
+    case "chords": return scoreChords(p.chords, p.key);
+  }
+}
+
+/** Generate `tries` candidates with different seeds and return the project with the best one. */
+export function generateBest(p: Project, kind: TrackKind, rng: Rng, tries = TRIES[kind]): Project {
+  // A fixed chord mood always gives the same progression, so one try is enough.
+  const n = kind === "chords" && p.tracks.chords.settings.mood !== "random" ? 1 : tries;
+  let best = p;
+  let bestScore = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const cand = regenerateTrack(p, kind, rng.int(1, 2 ** 31 - 1));
+    const s = scoreTrack(cand, kind).total;
+    if (s > bestScore) {
+      best = cand;
+      bestScore = s;
+    }
+  }
+  return best;
 }

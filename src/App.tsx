@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import type { TrackKind } from "./lib/types";
 import { TRACK_KINDS } from "./lib/types";
 import { useStore } from "./store/useStore";
-import { generate, inspireMe, patchTrack, variation } from "./store/actions";
+import { cancelOptions, generate, inspireMe, patchTrack, showOptions, variation } from "./store/actions";
 import { engine } from "./audio/engine";
 import { isTypingTarget, setupComputerKeyboard, setupMidi } from "./audio/input";
 import { TopBar } from "./components/TopBar";
@@ -37,6 +37,8 @@ export default function App() {
         case "r": case "R": s.set({ recording: !s.recording }); break;
         case "m": case "M": patchTrack(s.selected, { mute: !s.project.tracks[s.selected].mute }); break;
         case "?": s.set({ helpOpen: true }); break;
+        case "b": case "B": showOptions(s.selected); break;
+        case "Escape": cancelOptions(); break;
         case "1": case "2": case "3": case "4": s.set({ selected: TRACK_KINDS[Number(e.key) - 1] as TrackKind }); break;
       }
     };

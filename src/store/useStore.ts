@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { Project, TrackKind } from "../lib/types";
+import type { Candidate } from "../lib/generators/candidates";
 import { createDefaultProject } from "../lib/generators/genres";
 import { loadProject, saveProjectSoon } from "./persist";
 
@@ -11,6 +12,15 @@ export interface Toast {
 }
 
 export type AiStatus = "idle" | "loading" | "ready" | "error";
+
+/** The "4 options" picker: candidates for one track, previewed live in the project. */
+export interface Picker {
+  kind: TrackKind;
+  candidates: Candidate[];
+  active: number | null; // which candidate is currently applied (previewing)
+  original: Candidate; // the track before the picker opened, for Cancel
+  before: Project; // project before the picker opened, for the undo entry on Keep
+}
 
 interface State {
   project: Project;
@@ -32,6 +42,7 @@ interface State {
   helpOpen: boolean;
   foldScale: boolean; // piano roll shows only in-scale rows ("no wrong notes")
   drawLen: Record<"bass" | "melody" | "chords", number>;
+  picker: Picker | null;
 
   /**
    * Apply a content change and record it for undo. Calls sharing a `coalesce` key within a second
@@ -74,6 +85,7 @@ export const useStore = create<State>((set, get) => ({
   helpOpen: false,
   foldScale: true,
   drawLen: { bass: 4, melody: 2, chords: 16 },
+  picker: null,
 
   commit: (fn, coalesce) => {
     const before = get().project;
@@ -82,8 +94,9 @@ export const useStore = create<State>((set, get) => ({
     const now = Date.now();
     const merge = coalesce && lastCoalesce?.key === coalesce && now - lastCoalesce.at < 1000;
     lastCoalesce = coalesce ? { key: coalesce, at: now } : null;
-    if (merge) set({ project: after, future: [] });
-    else set({ project: after, past: [...get().past.slice(-HISTORY_LIMIT + 1), before], future: [] });
+    // Any real edit settles an open options picker, keeping whatever is being previewed.
+    if (merge) set({ project: after, future: [], picker: null });
+    else set({ project: after, past: [...get().past.slice(-HISTORY_LIMIT + 1), before], future: [], picker: null });
   },
   update: (fn) => set({ project: fn(get().project) }),
   pushHistory: (before) => {
@@ -93,14 +106,14 @@ export const useStore = create<State>((set, get) => ({
   undo: () => {
     const { past, project, future } = get();
     if (past.length === 0) return;
-    set({ project: past[past.length - 1], past: past.slice(0, -1), future: [project, ...future] });
+    set({ project: past[past.length - 1], past: past.slice(0, -1), future: [project, ...future], picker: null });
   },
   redo: () => {
     const { past, project, future } = get();
     if (future.length === 0) return;
-    set({ project: future[0], past: [...past, project], future: future.slice(1) });
+    set({ project: future[0], past: [...past, project], future: future.slice(1), picker: null });
   },
-  replaceProject: (p) => set({ project: p, past: [...get().past, get().project], future: [], chordsDirty: false }),
+  replaceProject: (p) => set({ project: p, past: [...get().past, get().project], future: [], chordsDirty: false, picker: null }),
   set: (partial) => set(partial),
   toast: (text, kind = "info", action) => {
     const id = ++toastId;

@@ -13,6 +13,8 @@ It is a ground-up rewrite of my master's project, [SampleMusicTool (Harmonix)](h
 - **Drums:** 12 genre grooves with complexity, bar-to-bar variation, end-of-loop fills and trap hi-hat rolls.
 - **Bass:** 808 glides, lock-to-kick, acid 303, walking, funk, house offbeat, dembow, octave pulse, root notes.
 - **Melody:** catchy hooks (call-and-response motifs), flowing leads, arpeggios, syncopated plucks, counter-melodies.
+- **Generate many, keep the best.** Every Generate tries 30–60 takes and keeps the one that scores highest on musical rules: chord tones on strong beats, leaps that resolve, catchy repetition, a resolved ending, bass locked to the kick, groove consistency.
+- **🔀 Show 4 options:** audition four distinct takes in the loop, keep one, or **♥ More like this** to breed variations of your favorite.
 - **Every generation has a seed.** Moving a slider re-shapes the same idea instead of replacing it.
 - **Optional AI (Google Magenta)**, downloaded only when you first use it:
   - AI groove, and "similar" grooves that keep your groove's character
@@ -61,6 +63,7 @@ Use a Chromium-based browser for MIDI input and drag-to-DAW. Everything else wor
 | Space | Play / stop |
 | Enter | Generate the selected track |
 | V | Variation |
+| B | Show 4 options |
 | I | Inspire me |
 | 1–4 | Select drums / bass / melody / chords |
 | M | Mute selected track |
@@ -77,7 +80,8 @@ src/
     types.ts           Project model (time is in 16th-note steps)
     theory.ts          Scales, diatonic chords, naming/spelling, voice leading, fitting
     rng.ts             Seeded RNG, so every idea can be reproduced
-    generators/        drums, bass, melody, chords, genres (Inspire), transforms
+    generators/        drums, bass, melody, chords, genres (Inspire), transforms,
+                       scoring (musical quality), candidates (options & breeding)
     midi.ts            MIDI export/import, drag-to-DAW
     ai/magenta.ts      Lazy-loaded Magenta models and conversions
   audio/

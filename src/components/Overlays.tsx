@@ -86,6 +86,8 @@ const SHORTCUTS: [string, string][] = [
   ["Space", "Play / stop"],
   ["Enter", "Generate the selected track"],
   ["V", "Variation of the selected track"],
+  ["B", "Show 4 options to compare"],
+  ["Esc", "Cancel the options picker"],
   ["I", "Inspire me (whole new loop)"],
   ["1 – 4", "Select drums / bass / melody / chords"],
   ["M", "Mute the selected track"],
@@ -103,7 +105,8 @@ export function HelpModal() {
       <ol className="howto">
         <li><strong>Pick a genre and hit ✨ Inspire me</strong> for a full loop: chords, drums, bass and melody that fit together.</li>
         <li><strong>Lock 🔒 what you like</strong>, then Inspire again. Locked tracks stay put.</li>
-        <li><strong>Select a track</strong> to edit it, tweak its style on the right, or press <kbd>Enter</kbd> for a new take. Sliders re-shape the same idea.</li>
+        <li><strong>Select a track</strong> to edit it, tweak its style on the right, or press <kbd>Enter</kbd> for a new take. Every Generate tries dozens of takes and keeps the best-scoring one. Sliders re-shape the same idea.</li>
+        <li><strong>Can't decide?</strong> 🔀 Show 4 options lets you audition takes in the loop, and ♥ More like this breeds variations of the one you like.</li>
         <li><strong>Chords drive everything.</strong> Click a chord name to swap it, then re-fit bass &amp; melody.</li>
         <li><strong>Play along</strong> with your computer keyboard or a MIDI controller. Hit ● Rec while playing to record.</li>
         <li><strong>Take it to your DAW:</strong> drag a track's ⠿ MIDI handle out, or use Export.</li>

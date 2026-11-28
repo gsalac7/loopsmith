@@ -1,10 +1,11 @@
 import type { ChordEvent, DrumHit, Note, NoteTrackKind, Project, TrackKind } from "../lib/types";
 import { STEPS_PER_BAR, totalSteps } from "../lib/types";
 import { createRng, newSeed } from "../lib/rng";
-import { generateAll, inspire, regenerateTrack, rerenderChordNotes } from "../lib/generators/genres";
+import { generateAll, generateBest, inspire, regenerateTrack, rerenderChordNotes } from "../lib/generators/genres";
+import { applyCandidate, breed, generateOptions, snapshot } from "../lib/generators/candidates";
 import { applyFill, dedupeHits, DRUM_GENRES } from "../lib/generators/drums";
 import * as T from "../lib/generators/transforms";
-import { bestTransposition, diatonicChord, pc, scaleDef, scalePcs, snapToScale } from "../lib/theory";
+import { bestTransposition, diatonicChord, pc, scalePcs, snapToScale } from "../lib/theory";
 import { downloadBytes, midiFileName, parseMidi, projectToMidi } from "../lib/midi";
 import type { ModelId } from "../lib/ai/magenta";
 import { getProject, useStore } from "./useStore";
@@ -51,7 +52,8 @@ const LABEL: Record<TrackKind, string> = { drums: "Drums", bass: "Bass", melody:
 export function generate(kind: TrackKind) {
   const p = getProject();
   if (p.tracks[kind].locked) return st().toast(`${LABEL[kind]} is locked. Unlock it to regenerate.`, "info");
-  st().commit((proj) => regenerateTrack(proj, kind, newSeed()));
+  // Tries dozens of takes and keeps the best-scoring one (see generators/scoring.ts).
+  st().commit((proj) => generateBest(proj, kind, createRng(newSeed())));
   if (kind === "chords") {
     st().set({ chordsDirty: true });
     offerRefit("New chords");
@@ -87,23 +89,73 @@ export function regenerateAllUnlocked() {
   st().commit((p) => generateAll(p, createRng(newSeed()), true));
 }
 
-export function variation(kind: TrackKind, amount = 0.3) {
-  const rng = createRng(newSeed());
-  st().commit((p) => {
-    const total = totalSteps(p);
-    if (kind === "drums") return setHits(p, T.mutateHits(p.tracks.drums.hits, amount, total, rng));
-    if (kind === "chords") {
-      // Chord variation: swap one chord for another diatonic chord, then re-voice.
-      if (p.chords.length === 0) return p;
-      const i = rng.int(0, p.chords.length - 1);
-      const n = scaleDef(p.scale).chordParent ? 7 : scaleDef(p.scale).intervals.length;
-      const { root, intervals } = diatonicChord(p.key, p.scale, rng.int(0, n - 1), p.tracks.chords.settings.ext);
-      const chords = p.chords.map((c, j) => (j === i ? { ...c, root, intervals } : c));
-      return rerenderChordNotes({ ...p, chords });
-    }
-    return setNotes(p, kind, T.mutateNotes(p.tracks[kind].notes, amount, p.key, p.scale, p.chords, total, rng));
-  });
+/** Variation = the best of many mutations that still sound related to the current part. */
+export function variation(kind: TrackKind) {
+  const p = getProject();
+  if (p.tracks[kind].locked) return st().toast(`${LABEL[kind]} is locked. Unlock it to change it.`, "info");
+  const parent = snapshot(p, kind);
+  const [child] = breed(p, kind, parent, createRng(newSeed()), 1);
+  if (!child) return st().toast("Nothing to vary yet. Generate or draw something first.");
+  st().commit((q) => applyCandidate(q, kind, child));
   if (kind === "chords") st().set({ chordsDirty: true });
+}
+
+// ─── Options picker ("4 options" / "more like this") ────────────────────────
+
+export function showOptions(kind: TrackKind) {
+  const p = getProject();
+  if (p.tracks[kind].locked) return st().toast(`${LABEL[kind]} is locked. Unlock it to try options.`, "info");
+  cancelOptions();
+  const fresh = getProject();
+  st().set({
+    picker: { kind, candidates: generateOptions(fresh, kind, createRng(newSeed())), active: null, original: snapshot(fresh, kind), before: fresh },
+  });
+}
+
+/** Hear an option in the loop (starts playback if needed). */
+export function previewOption(index: number) {
+  const pk = st().picker;
+  if (!pk || !pk.candidates[index]) return;
+  st().update((p) => applyCandidate(p, pk.kind, pk.candidates[index]));
+  st().set({ picker: { ...pk, active: index } });
+  if (!st().playing) engine.play();
+}
+
+export function keepOption() {
+  const pk = st().picker;
+  if (!pk) return;
+  st().set({ picker: null });
+  if (pk.active === null) return;
+  st().pushHistory(pk.before);
+  if (pk.kind === "chords") {
+    st().set({ chordsDirty: true });
+    offerRefit("Chords changed");
+  }
+}
+
+export function cancelOptions() {
+  const pk = st().picker;
+  if (!pk) return;
+  if (pk.active !== null) st().update((p) => applyCandidate(p, pk.kind, pk.original));
+  st().set({ picker: null });
+}
+
+/** Breed three children from an option; the parent stays as the first card. */
+export function moreLikeThis(index: number) {
+  const pk = st().picker;
+  const parent = pk?.candidates[index];
+  if (!pk || !parent) return;
+  const kids = breed(getProject(), pk.kind, parent, createRng(newSeed()), 3);
+  st().set({ picker: { ...pk, candidates: [{ ...parent, parent: true }, ...kids], active: null } });
+  previewOption(0);
+}
+
+export function newOptions() {
+  const pk = st().picker;
+  if (!pk) return;
+  const restored = pk.active !== null ? applyCandidate(getProject(), pk.kind, pk.original) : getProject();
+  if (restored !== getProject()) st().update(() => restored);
+  st().set({ picker: { ...pk, candidates: generateOptions(restored, pk.kind, createRng(newSeed())), active: null } });
 }
 
 // ─── Transforms ─────────────────────────────────────────────────────────────

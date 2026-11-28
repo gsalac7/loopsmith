@@ -1,12 +1,11 @@
-import { memo } from "react";
-import type { DrumHit, Note, TrackKind } from "../lib/types";
+import type { TrackKind } from "../lib/types";
 import { TRACK_KINDS, STEPS_PER_BAR } from "../lib/types";
 import { useStore } from "../store/useStore";
 import { patchTrack } from "../store/actions";
 import { BASS_PRESETS, DRUM_KITS, POLY_PRESETS } from "../audio/presets";
 import { midiFileName, projectToMidi, setDragMidi } from "../lib/midi";
-import { DRUM_LANES } from "../lib/generators/drums";
 import { TRACK_META } from "../lib/trackMeta";
+import { MiniPreview } from "./MiniPreview";
 
 
 const presetsFor = (k: TrackKind) => (k === "drums" ? DRUM_KITS : k === "bass" ? BASS_PRESETS : POLY_PRESETS);
@@ -66,29 +65,3 @@ function TrackRow({ kind }: { kind: TrackKind }) {
     </div>
   );
 }
-
-/** Small piano-roll thumbnail of the track's content. */
-const MiniPreview = memo(function MiniPreview({ total, hits, notes }: { total: number; hits?: DrumHit[]; notes?: Note[] }) {
-  const W = 200, H = 34;
-  if (hits) {
-    const lanes = DRUM_LANES.length;
-    return (
-      <svg className="mini" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden>
-        {hits.map((h, i) => (
-          <rect key={i} x={(h.step / total) * W} y={(h.lane / lanes) * H} width={Math.max(1.5, W / total - 1)} height={H / lanes - 0.5} opacity={0.35 + (h.vel / 127) * 0.65} />
-        ))}
-      </svg>
-    );
-  }
-  if (!notes || notes.length === 0) return <svg className="mini" viewBox={`0 0 ${W} ${H}`} aria-hidden />;
-  const pitches = notes.map((n) => n.pitch);
-  const lo = Math.min(...pitches) - 1, hi = Math.max(...pitches) + 1;
-  const rowH = H / Math.max(1, hi - lo);
-  return (
-    <svg className="mini" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden>
-      {notes.map((n, i) => (
-        <rect key={i} x={(n.start / total) * W} y={((hi - n.pitch) / (hi - lo)) * H - rowH / 2} width={Math.max(1.5, (n.dur / total) * W - 0.5)} height={Math.max(1.5, rowH)} rx={1} />
-      ))}
-    </svg>
-  );
-});

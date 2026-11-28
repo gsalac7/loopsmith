@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import type { BassStyle, ChordExt, ChordRhythm, DrumGenre, HarmonicRhythm, MelodyStyle, NoteTrackKind, TrackKind } from "../lib/types";
 import { useStore, type AiStatus } from "../store/useStore";
-import { AI_MODEL_FOR, generate, patchSettings, runAi, transformDrums, transformNotes, variation, type AiAction } from "../store/actions";
+import { AI_MODEL_FOR, generate, patchSettings, runAi, showOptions, transformDrums, transformNotes, variation, type AiAction } from "../store/actions";
+import { OptionsPicker } from "./OptionsPicker";
 import { DRUM_GENRES } from "../lib/generators/drums";
 import { BASS_STYLES } from "../lib/generators/bass";
 import { MELODY_STYLES } from "../lib/generators/melody";
@@ -18,10 +19,12 @@ export function GeneratePanel() {
       <div className="gen-head">
         <h2><span className="dot" /> {meta.name}</h2>
         <div className="gen-main">
-          <button className="btn primary big" onClick={() => generate(kind)} title="New idea for this track (Enter)">🎲 Generate</button>
+          <button className="btn primary big" onClick={() => generate(kind)} title="Tries dozens of takes and keeps the best one (Enter)">🎲 Generate</button>
           <button className="btn big" onClick={() => variation(kind)} title="Keep the feel, change some details (V)">Variation</button>
         </div>
+        <button className="btn options-btn" onClick={() => showOptions(kind)} title="Compare 4 different takes while the loop plays (B)">🔀 Show 4 options</button>
       </div>
+      <OptionsPicker />
       {kind === "drums" && <DrumControls />}
       {kind === "bass" && <BassControls />}
       {kind === "melody" && <MelodyControls />}
