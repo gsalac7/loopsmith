@@ -83,6 +83,8 @@ Other scripts:
 
 ```sh
 npm test           # unit tests for theory, generators, transforms and MIDI
+npm run e2e        # browser tests in headless Chrome (starts its own dev server)
+E2E_AI=1 npm run e2e   # ...including the AI suite (downloads models)
 npm run lint       # oxlint
 npm run check      # types + lint + tests
 npm run build      # production build in dist/ (static, host anywhere)
